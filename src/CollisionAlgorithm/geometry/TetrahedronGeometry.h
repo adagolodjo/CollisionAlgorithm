@@ -23,6 +23,22 @@ public:
     SOFA_CLASS(GEOMETRY, Inherit);
 
     void buildTetrahedronElements() override {
+        if (!this->l_topology || this->edgeElements().size() != this->l_topology->getNbEdges() ||
+            this->triangleElements().size() != this->l_topology->getNbTriangles())
+            return;
+
+        for (unsigned i = 0; i < this->l_topology->getNbTetrahedra(); i++) {
+            const auto tetra = this->l_topology->getTetrahedron(i);
+            for (unsigned k = 0; k < 4; k++) {
+                if (tetra[k] >= this->pointElements().size()) {
+                    msg_error(this)
+                        << "Tetrahedron " << i
+                        << " refers to a point outside the mechanical state: no tetrahedron element is built.";
+                    return;
+                }
+            }
+        }
+
         for (unsigned i = 0; i < this->l_topology->getNbTetrahedra(); i++) {
             auto tetra = this->l_topology->getTetrahedron(i);
 

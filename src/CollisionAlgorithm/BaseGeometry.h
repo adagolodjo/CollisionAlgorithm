@@ -10,10 +10,25 @@
 #include <CollisionAlgorithm/elements/PointElement.h>
 #include <CollisionAlgorithm/elements/TetrahedronElement.h>
 #include <CollisionAlgorithm/elements/TriangleElement.h>
+#include <sofa/defaulttype/RigidTypes.h>
 #include <sofa/gl/gl.h>
 #include <sofa/helper/AdvancedTimer.h>
 
 namespace sofa ::collisionalgorithm {
+
+/// Position (resp. velocity) of a point as a Vec3 whatever the type of the mechanical state: the point itself for a
+/// Vec3 state, the centre of the frame for a rigid one.
+inline const type::Vec3& toVec3(const type::Vec3& v) {
+    return v;
+}
+template <class Real>
+inline type::Vec3 toVec3(const defaulttype::RigidCoord<3, Real>& c) {
+    return type::Vec3(c.getCenter());
+}
+template <class Real>
+inline type::Vec3 toVec3(const defaulttype::RigidDeriv<3, Real>& d) {
+    return type::Vec3(d.getVCenter());
+}
 
 /*!
  * \brief The BaseGeometry class is an abstract class defining a basic geometry
@@ -238,11 +253,23 @@ public:
     sofa::type::Vec3 getPosition(unsigned pid,
                                  core::VecCoordId v = core::vec_id::write_access::position) const override {
         const helper::ReadAccessor<DataVecCoord>& pos = l_state->read(v);
-        return pos[pid];
+        return toVec3(pos[pid]);
     }
 
     sofa::type::Vec3 getVelocity(unsigned pid,
                                  core::VecDerivId v = core::vec_id::write_access::velocity) const override {
+        const helper::ReadAccessor<DataVecDeriv>& vel = l_state->read(v);
+        return toVec3(vel[pid]);
+    }
+
+    /// Coordinate (position of the point, or centre and orientation of the frame) of the point pid
+    Coord getCoord(unsigned pid, core::VecCoordId v = core::vec_id::write_access::position) const {
+        const helper::ReadAccessor<DataVecCoord>& pos = l_state->read(v);
+        return pos[pid];
+    }
+
+    /// Velocity (of the point, or linear and angular velocity of the frame) of the point pid
+    Deriv1 getDeriv(unsigned pid, core::VecDerivId v = core::vec_id::write_access::velocity) const {
         const helper::ReadAccessor<DataVecDeriv>& vel = l_state->read(v);
         return vel[pid];
     }
@@ -269,12 +296,20 @@ public:
     }
 
     /// Pre-construction check method called by ObjectFactory.
-    /// Check that DataTypes matches the MechanicalState.
+    /// Check that DataTypes matches the MechanicalState: the one named by the `mstate` attribute when it is given
+    /// (several templates exist, Vec3d and Rigid3d, and a parent node can hold a state of another type), otherwise the
+    /// one of the context.
     template <class T>
     static bool canCreate(T*& obj, core::objectmodel::BaseContext* context,
                           core::objectmodel::BaseObjectDescription* arg) {
         sofa::core::behavior::MechanicalState<DataTypes>* state = NULL;
-        context->get(state);
+        const char* attribute = arg ? arg->getAttribute("mstate") : nullptr;
+        std::string path = attribute ? attribute : "";
+        if (!path.empty() && path[0] == '@') path.erase(0, 1);
+        if (!path.empty() && path != ".")
+            context->get(state, path);
+        else
+            context->get(state);
         if (state == NULL) return false;
         return sofa::core::objectmodel::BaseObject::canCreate(obj, context, arg);
     }

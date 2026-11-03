@@ -28,6 +28,19 @@ public:
     }
 
     virtual void buildEdgeElements() override {
+        if (!this->l_topology) return;
+
+        // an edge that refers to a point missing from the mechanical state would read out of the container: build
+        // nothing
+        for (unsigned i = 0; i < this->l_topology->getNbEdges(); i++) {
+            const auto edge = this->l_topology->getEdge(i);
+            if (edge[0] >= this->pointElements().size() || edge[1] >= this->pointElements().size()) {
+                msg_error(this) << "Edge " << i << " refers to a point outside the mechanical state ("
+                                << this->pointElements().size() << " positions): no edge element is built.";
+                return;
+            }
+        }
+
         for (unsigned i = 0; i < this->l_topology->getNbEdges(); i++) {
             auto edge = this->l_topology->getEdge(i);
 

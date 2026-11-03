@@ -34,6 +34,7 @@ set(HEADER_FILES
     "${COLLISIONALGORITHM_SRC}/broadphase/FullAABBBroadPhase.h"
 
     "${COLLISIONALGORITHM_SRC}/elements/EdgeElement.h"
+    "${COLLISIONALGORITHM_SRC}/elements/HermiteEdgeElement.h"
     "${COLLISIONALGORITHM_SRC}/elements/PointElement.h"
     "${COLLISIONALGORITHM_SRC}/elements/TetrahedronElement.h"
     "${COLLISIONALGORITHM_SRC}/elements/TriangleElement.h"
@@ -41,6 +42,7 @@ set(HEADER_FILES
     "${COLLISIONALGORITHM_SRC}/filters/DistanceFilter.h"
 
     "${COLLISIONALGORITHM_SRC}/geometry/EdgeGeometry.h"
+    "${COLLISIONALGORITHM_SRC}/geometry/HermiteEdgeGeometry.h"
     "${COLLISIONALGORITHM_SRC}/geometry/PointGeometry.h"
     "${COLLISIONALGORITHM_SRC}/geometry/SubsetGeometry.h"
     "${COLLISIONALGORITHM_SRC}/geometry/TetrahedronGeometry.h"
@@ -54,6 +56,7 @@ set(HEADER_FILES
 
     "${COLLISIONALGORITHM_SRC}/proximity/EdgeProximity.h"
     "${COLLISIONALGORITHM_SRC}/proximity/FixedProximity.h"
+    "${COLLISIONALGORITHM_SRC}/proximity/HermiteEdgeProximity.h"
     "${COLLISIONALGORITHM_SRC}/proximity/MechanicalProximity.h"
     "${COLLISIONALGORITHM_SRC}/proximity/MultiProximity.h"
     "${COLLISIONALGORITHM_SRC}/proximity/PointProximity.h"
@@ -61,6 +64,7 @@ set(HEADER_FILES
     "${COLLISIONALGORITHM_SRC}/proximity/TriangleProximity.h"
 
     "${COLLISIONALGORITHM_SRC}/toolbox/EdgeToolBox.h"
+    "${COLLISIONALGORITHM_SRC}/toolbox/HermiteEdgeToolBox.h"
     "${COLLISIONALGORITHM_SRC}/toolbox/PointToolBox.h"
     "${COLLISIONALGORITHM_SRC}/toolbox/TetrahedronToolBox.h"
     "${COLLISIONALGORITHM_SRC}/toolbox/TriangleToolBox.h"
@@ -79,6 +83,7 @@ set(SOURCE_FILES
     "${COLLISIONALGORITHM_SRC}/broadphase/FullAABBBroadPhase.cpp"
 
     "${COLLISIONALGORITHM_SRC}/elements/EdgeElement.cpp"
+    "${COLLISIONALGORITHM_SRC}/elements/HermiteEdgeElement.cpp"
     "${COLLISIONALGORITHM_SRC}/elements/PointElement.cpp"
     "${COLLISIONALGORITHM_SRC}/elements/TetrahedronElement.cpp"
     "${COLLISIONALGORITHM_SRC}/elements/TriangleElement.cpp"
@@ -86,6 +91,7 @@ set(SOURCE_FILES
     "${COLLISIONALGORITHM_SRC}/filters/DistanceFilter.cpp"
 
     "${COLLISIONALGORITHM_SRC}/geometry/EdgeGeometry.cpp"
+    "${COLLISIONALGORITHM_SRC}/geometry/HermiteEdgeGeometry.cpp"
     "${COLLISIONALGORITHM_SRC}/geometry/PointGeometry.cpp"
     "${COLLISIONALGORITHM_SRC}/geometry/SubsetGeometry.cpp"
     "${COLLISIONALGORITHM_SRC}/geometry/TetrahedronGeometry.cpp"
@@ -98,6 +104,9 @@ set(SOURCE_FILES
     "${COLLISIONALGORITHM_SRC}/operations/Project.cpp"
 
     "${COLLISIONALGORITHM_SRC}/toolbox/EdgeToolBox.cpp"
+    "${COLLISIONALGORITHM_SRC}/toolbox/HermiteEdgeToolBox.cpp"
+    "${COLLISIONALGORITHM_SRC}/proximity/HermiteEdgeProximity.cpp"
+
     "${COLLISIONALGORITHM_SRC}/toolbox/PointToolBox.cpp"
     "${COLLISIONALGORITHM_SRC}/toolbox/TetrahedronToolBox.cpp"
     "${COLLISIONALGORITHM_SRC}/toolbox/TriangleToolBox.cpp"

@@ -148,7 +148,8 @@ InsertionAlgorithm::AlgorithmOutput InsertionAlgorithm::puncturePhase() {
 
         if (!tipProx) continue;
 
-        const BaseProximity::SPtr surfProx = findClosestProxOnSurf(tipProx, l_surfGeom.get(), projectOnSurf, filter, maxDistance);
+        const BaseProximity::SPtr surfProx =
+            findClosestProxOnSurf(tipProx, l_surfGeom.get(), projectOnSurf, filter, maxDistance);
         if (surfProx) {
             surfProx->normalize();
 
@@ -199,7 +200,8 @@ InsertionAlgorithm::AlgorithmOutput InsertionAlgorithm::shaftCollisionPhase() {
 
         if (!shaftProx) continue;
 
-        const BaseProximity::SPtr surfProx = findClosestProxOnSurf(shaftProx, l_surfGeom.get(), projectOnSurf, filter, maxDistance);
+        const BaseProximity::SPtr surfProx =
+            findClosestProxOnSurf(shaftProx, l_surfGeom.get(), projectOnSurf, filter, maxDistance);
 
         if (surfProx) {
             surfProx->normalize();
@@ -329,7 +331,8 @@ void InsertionAlgorithm::insertionPhase() {
             if (!shaftProx) continue;
 
             // ... then find nearest volume proximity
-            const BaseProximity::SPtr volProx = findClosestProxOnVol(shaftProx, l_volGeom.get(), projectOnVol, filter, maxDistance);
+            const BaseProximity::SPtr volProx =
+                findClosestProxOnVol(shaftProx, l_volGeom.get(), projectOnVol, filter, maxDistance);
 
             if (!volProx) continue;
 
@@ -358,7 +361,8 @@ InsertionAlgorithm::AlgorithmOutput InsertionAlgorithm::reprojectCouplingPoints(
     const double maxDistance = getFilterMaxDistance();
 
     for (const auto& cp : m_couplingPts) {
-        const BaseProximity::SPtr shaftProx = findClosestProxOnShaft(cp, l_shaftGeom.get(), projectOnShaft, filter, maxDistance);
+        const BaseProximity::SPtr shaftProx =
+            findClosestProxOnShaft(cp, l_shaftGeom.get(), projectOnShaft, filter, maxDistance);
 
         if (!shaftProx) continue;
 

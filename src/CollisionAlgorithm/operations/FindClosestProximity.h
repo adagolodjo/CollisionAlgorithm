@@ -20,7 +20,8 @@ class SOFA_COLLISIONALGORITHM_API Operation
     : public Operations::GenericOperation<Operation,  // operation type
                                           Result,     // default return
                                           const BaseProximity::SPtr &, BaseGeometry *, Operations::Project::FUNC,
-                                          FilterFUNC, double  // parameters (the last one: farthest distance a result may have)
+                                          FilterFUNC,
+                                          double  // parameters (the last one: farthest distance a result may have)
                                           > {
 public:
     static ElementIterator::SPtr broadPhaseIterator(BaseProximity::SPtr prox, BaseGeometry::BroadPhase *broadphase) {
@@ -84,13 +85,15 @@ public:
                                     double maxDistance) const override {
         BaseGeometry::BroadPhase *broadphase = geometry->getBroadPhase();
 
-        // Regular grid: exact search, expanding the cells around the query until no farther cell can hold a closer element
+        // Regular grid: exact search, expanding the cells around the query until no farther cell can hold a closer
+        // element
         if (auto *grid = dynamic_cast<BaseAABBBroadPhase *>(broadphase)) {
             const type::Vec3 &cell = grid->getCellSize();
             double minCell = std::numeric_limits<double>::max();
             for (int i = 0; i < 3; i++)
                 if (cell[i] > 0.0) minCell = std::min(minCell, cell[i]);
-            if (minCell < std::numeric_limits<double>::max()) return doFindClosestInGrid(prox, grid, minCell, projectOp, filter, maxDistance);
+            if (minCell < std::numeric_limits<double>::max())
+                return doFindClosestInGrid(prox, grid, minCell, projectOp, filter, maxDistance);
         }
 
         const ElementIterator::SPtr &itdest = (broadphase) ? broadPhaseIterator(prox, broadphase) : geometry->begin();
@@ -100,13 +103,13 @@ public:
 
 private:
     /*!
-     * Closest proximity found by visiting the grid cells in shells of increasing Chebyshev distance d around the cell of
-     * the query. Every element not seen in the shells 0..d-1 lies in cells at least d cells away, hence at least
-     * (d-1) * cell size away from the query, and sqrt(((d-1) * cell size)^2 + e^2) when the query is outside the grid, e being its distance to the grid box. The search stops
-     * as soon as that bound exceeds the distance of the best accepted proximity or, while none was accepted, of the nearest
-     * candidate (accepted or not): a filter that rejects the nearest candidate therefore does not trigger a search of the whole grid.
-     * The previous implementation stopped at the first non-empty shell and could return a farther element than one in the
-     * next cell.
+     * Closest proximity found by visiting the grid cells in shells of increasing Chebyshev distance d around the cell
+     * of the query. Every element not seen in the shells 0..d-1 lies in cells at least d cells away, hence at least
+     * (d-1) * cell size away from the query, and sqrt(((d-1) * cell size)^2 + e^2) when the query is outside the grid,
+     * e being its distance to the grid box. The search stops as soon as that bound exceeds the distance of the best
+     * accepted proximity or, while none was accepted, of the nearest candidate (accepted or not): a filter that rejects
+     * the nearest candidate therefore does not trigger a search of the whole grid. The previous implementation stopped
+     * at the first non-empty shell and could return a farther element than one in the next cell.
      */
     BaseProximity::SPtr doFindClosestInGrid(const BaseProximity::SPtr &prox, BaseAABBBroadPhase *grid, double minCell,
                                             Operations::Project::FUNC projectOp, BaseAlgorithm::FilterFUNC filter,
@@ -138,13 +141,12 @@ private:
 
         // Distance beyond which nothing can be accepted or improve the result: the caller's maximum distance, the best
         // accepted distance or, while nothing was accepted and no maximum is known, the nearest candidate.
-        auto bound = [&]() {
-            return std::min(maxDistance, (res != nullptr) ? bestDistance : nearestCandidate);
-        };
+        auto bound = [&]() { return std::min(maxDistance, (res != nullptr) ? bestDistance : nearestCandidate); };
 
         for (int d = 0; d <= maxShell; d++) {
             const double reach = (d - 1) * minCell;  // lower bound of the distance to any element not seen yet, ...
-            if (reach > 0.0 && reach * reach + outside2 >= bound() * bound()) break;  // ... larger when the query is outside the grid
+            if (reach > 0.0 && reach * reach + outside2 >= bound() * bound())
+                break;  // ... larger when the query is outside the grid
 
             for (int i = -d; i <= d; i++) {
                 for (int j = -d; j <= d; j++) {

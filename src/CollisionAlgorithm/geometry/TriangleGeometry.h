@@ -22,6 +22,20 @@ public:
     SOFA_CLASS(GEOMETRY, Inherit);
 
     void buildTriangleElements() override {
+        if (!this->l_topology || this->edgeElements().size() != this->l_topology->getNbEdges()) return;
+
+        for (unsigned i = 0; i < this->l_topology->getNbTriangles(); i++) {
+            const auto triangle = this->l_topology->getTriangle(i);
+            const auto edgeId = this->l_topology->getEdgesInTriangle(i);
+            const unsigned points = this->pointElements().size(), edges = this->edgeElements().size();
+            if (triangle[0] >= points || triangle[1] >= points || triangle[2] >= points || edgeId[0] >= edges ||
+                edgeId[1] >= edges || edgeId[2] >= edges) {
+                msg_error(this) << "Triangle " << i
+                                << " refers to a point or an edge that does not exist: no triangle element is built.";
+                return;
+            }
+        }
+
         for (unsigned i = 0; i < this->l_topology->getNbTriangles(); i++) {
             auto triangle = this->l_topology->getTriangle(i);
             auto edgeId = this->l_topology->getEdgesInTriangle(i);

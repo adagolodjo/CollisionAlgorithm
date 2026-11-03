@@ -4,6 +4,7 @@
 #include <CollisionAlgorithm/operations/FindClosestProximity.h>
 #include <CollisionAlgorithm/operations/Project.h>
 #include <CollisionAlgorithm/proximity/EdgeProximity.h>
+#include <CollisionAlgorithm/proximity/HermiteEdgeProximity.h>
 #include <sofa/core/ObjectFactory.h>
 
 #include <algorithm>
@@ -13,8 +14,8 @@ namespace sofa::collisionalgorithm {
 
 void registerClosestProximityAlgorithm(sofa::core::ObjectFactory* factory) {
     factory->registerObjects(
-        sofa::core::ObjectRegistrationData(
-            "Closest proximity on a surface for samples of the elements of a geometry (contact of a rod with a surface)")
+        sofa::core::ObjectRegistrationData("Closest proximity on a surface for samples of the elements of a geometry "
+                                           "(contact of a rod with a surface)")
             .add<ClosestProximityAlgorithm>());
 }
 
@@ -25,8 +26,9 @@ ClosestProximityAlgorithm::ClosestProximityAlgorithm()
       d_samples(initData(&d_samples, 1, "samples", "Samples per edge of 'from' (at the middle of equal parts).")),
       d_projective(initData(&d_projective, true, "projective",
                             "One pair per edge, at the point of the edge closest to the surface (ignores 'samples').")),
-      d_projectiveIterations(initData(&d_projectiveIterations, 8, "projectiveIterations",
-                                      "Golden-section refinements of the position of the closest approach along the edge (with 'projective').")),
+      d_projectiveIterations(initData(
+          &d_projectiveIterations, 8, "projectiveIterations",
+          "Golden-section refinements of the position of the closest approach along the edge (with 'projective').")),
       d_distance(initData(&d_distance, std::numeric_limits<SReal>::max(), "distance",
                           "Farthest distance between the two proximities of a pair.")),
       d_drawCollision(initData(&d_drawCollision, false, "drawcollision", "Draw the pairs.")) {
@@ -60,14 +62,22 @@ void ClosestProximityAlgorithm::doDetection() {
     auto findClosest = Operations::FindClosestProximity::Operation::get(l_dest);
     auto projectOnDest = Operations::Project::Operation::get(l_dest);
     const FilterFUNC filter = getFilterFunc();
+    const FilterFUNC acceptAll = BaseAlgorithm::getDefaultFilterFunc();
     const double maxDistance = getMaxDistance();
     const int samples = std::max(1, d_samples.getValue());
     const bool projective = d_projective.getValue();
-    const bool edges = itFrom->getTypeInfo() == typeid(EdgeElement);
+    // elements with a parameter along them: straight edges and Hermite curves
+    const bool hermite = itFrom->getTypeInfo() == typeid(HermiteEdgeElement);
+    const bool edges = hermite || itFrom->getTypeInfo() == typeid(EdgeElement);
+    auto sampleAt = [hermite](const BaseElement::SPtr& element, double t) -> BaseProximity::SPtr {
+        if (hermite) return HermiteEdgeProximity::create(std::static_pointer_cast<HermiteEdgeElement>(element), t);
+        return EdgeProximity::create(std::static_pointer_cast<EdgeElement>(element), 1.0 - t, t);
+    };
 
     // closest proximity of `dest` to a sample, and the distance to it (infinity if none within reach)
-    auto query = [&](const BaseProximity::SPtr& sample, double reach, BaseProximity::SPtr& closest) {
-        closest = findClosest(sample, l_dest.get(), projectOnDest, filter, reach);
+    auto query = [&](const BaseProximity::SPtr& sample, double reach, BaseProximity::SPtr& closest,
+                     const FilterFUNC& accept) {
+        closest = findClosest(sample, l_dest.get(), projectOnDest, accept, reach);
         if (closest == nullptr) return std::numeric_limits<double>::max();
         closest->normalize();
         return (sample->getPosition() - closest->getPosition()).norm();
@@ -78,25 +88,43 @@ void ClosestProximityAlgorithm::doDetection() {
         if (element == nullptr) continue;
 
         if (edges && projective) {
-            // One pair per edge, at the closest approach of the edge to the surface: the distance to the surface along the
-            // edge is evaluated at both ends and in the middle, then refined by a golden-section search in the best bracket.
-            const auto edge = std::static_pointer_cast<EdgeElement>(element);
-            const double halfLength = 0.5 * (edge->getP1()->getPosition() - edge->getP0()->getPosition()).norm();
+            // One pair per edge, at the closest approach of the edge to the surface: the distance to the surface along
+            // the edge is evaluated at both ends and in the middle, then refined by a golden-section search in the best
+            // bracket.
+            // The element lies in its bounding box: the farthest corner of the box from the midpoint bounds its
+            // distance from the midpoint (for a straight edge this is the half-length, for a Hermite curve it accounts
+            // for the bulge of the curve outside the chord).
+            const type::BoundingBox box = element->getBoundingBox();
+            const type::Vec3 midPosition = sampleAt(element, 0.5)->getPosition();
+            double reachFromMid = 0.0;
+            if (box.isValid()) {
+                const type::Vec3& min = box.minBBox();
+                const type::Vec3& max = box.maxBBox();
+                for (unsigned c = 0; c < 8; c++) {
+                    const type::Vec3 corner((c & 1) ? max[0] : min[0], (c & 2) ? max[1] : min[1],
+                                            (c & 4) ? max[2] : min[2]);
+                    reachFromMid = std::max(reachFromMid, (corner - midPosition).norm());
+                }
+            }
 
             struct Eval {
                 double t, d;
                 BaseProximity::SPtr sample, closest;
             };
-            auto evaluate = [&](double t, double reach) {
-                Eval e{t, 0.0, EdgeProximity::create(edge, 1.0 - t, t), nullptr};
-                e.d = query(e.sample, reach, e.closest);
+            auto evaluate = [&](double t, double reach, const FilterFUNC& accept) {
+                Eval e{t, 0.0, sampleAt(element, t), nullptr};
+                e.d = query(e.sample, reach, e.closest, accept);
                 return e;
             };
+            auto evaluateFiltered = [&](double t, double reach) { return evaluate(t, reach, filter); };
 
-            Eval mid = evaluate(0.5, maxDistance + halfLength);  // the edge cannot come closer than this to the surface
-            if (mid.closest == nullptr) continue;
+            // The prefilter must be purely geometric: a filter may reject the midpoint simply because the surface is
+            // farther from it than the accepted distance, while the edge can still touch it near an end or in between.
+            Eval midGeometry = evaluate(0.5, maxDistance + reachFromMid, acceptAll);
+            if (midGeometry.closest == nullptr) continue;
+            Eval mid = evaluateFiltered(0.5, maxDistance + reachFromMid);
             Eval best = mid;
-            Eval left = evaluate(0.0, maxDistance), right = evaluate(1.0, maxDistance);
+            Eval left = evaluateFiltered(0.0, maxDistance), right = evaluateFiltered(1.0, maxDistance);
             for (const Eval* e : {&left, &right})
                 if (e->d < best.d) best = *e;
 
@@ -105,7 +133,7 @@ void ClosestProximityAlgorithm::doDetection() {
             double hi = (best.t == 1.0) ? 1.0 : (best.t == 0.5 ? 1.0 : 0.5);
             const double inv = 0.6180339887498949;
             double x1 = hi - inv * (hi - lo), x2 = lo + inv * (hi - lo);
-            Eval e1 = evaluate(x1, maxDistance), e2 = evaluate(x2, maxDistance);
+            Eval e1 = evaluateFiltered(x1, maxDistance), e2 = evaluateFiltered(x2, maxDistance);
             for (int i = 0; i < d_projectiveIterations.getValue(); i++) {
                 if (e1.d < best.d) best = e1;
                 if (e2.d < best.d) best = e2;
@@ -114,13 +142,13 @@ void ClosestProximityAlgorithm::doDetection() {
                     x2 = x1;
                     e2 = e1;
                     x1 = hi - inv * (hi - lo);
-                    e1 = evaluate(x1, maxDistance);
+                    e1 = evaluateFiltered(x1, maxDistance);
                 } else {
                     lo = x1;
                     x1 = x2;
                     e1 = e2;
                     x2 = lo + inv * (hi - lo);
-                    e2 = evaluate(x2, maxDistance);
+                    e2 = evaluateFiltered(x2, maxDistance);
                 }
             }
             if (e1.d < best.d) best = e1;
@@ -136,14 +164,14 @@ void ClosestProximityAlgorithm::doDetection() {
             BaseProximity::SPtr sample;
             if (edges && count > 1) {
                 const double t = (s + 0.5) / count;
-                sample = EdgeProximity::create(std::static_pointer_cast<EdgeElement>(element), 1.0 - t, t);
+                sample = sampleAt(element, t);
             } else {
                 sample = createCenterProximity(element);
             }
             if (sample == nullptr) continue;
 
             BaseProximity::SPtr closest;
-            const double d = query(sample, maxDistance, closest);
+            const double d = query(sample, maxDistance, closest, filter);
             if (closest == nullptr || d >= maxDistance) continue;
             output.add(sample, closest);
         }
@@ -156,7 +184,8 @@ void ClosestProximityAlgorithm::draw(const core::visual::VisualParams* vparams) 
     if (!vparams->displayFlags().getShowCollisionModels() && !d_drawCollision.getValue()) return;
     vparams->drawTool()->disableLighting();
     for (const auto& pair : d_output.getValue())
-        vparams->drawTool()->drawLine(pair.first->getPosition(), pair.second->getPosition(), type::RGBAColor(0, 1, 0, 1));
+        vparams->drawTool()->drawLine(pair.first->getPosition(), pair.second->getPosition(),
+                                      type::RGBAColor(0, 1, 0, 1));
 }
 
 }  // namespace sofa::collisionalgorithm

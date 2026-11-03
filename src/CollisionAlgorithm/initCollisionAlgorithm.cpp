@@ -33,6 +33,7 @@ extern void registerSubsetGeometry(sofa::core::ObjectFactory* factory);
 extern void registerPointGeometry(sofa::core::ObjectFactory* factory);
 extern void registerEdgeGeometry(sofa::core::ObjectFactory* factory);
 extern void registerTriangleGeometry(sofa::core::ObjectFactory* factory);
+extern void registerHermiteEdgeGeometry(sofa::core::ObjectFactory* factory);
 extern void registerTetrahedronGeometry(sofa::core::ObjectFactory* factory);
 
 extern "C" {
@@ -99,6 +100,7 @@ void registerObjects(sofa::core::ObjectFactory* factory) {
     registerPointGeometry(factory);
     registerEdgeGeometry(factory);
     registerTriangleGeometry(factory);
+    registerHermiteEdgeGeometry(factory);
     registerTetrahedronGeometry(factory);
 }
 

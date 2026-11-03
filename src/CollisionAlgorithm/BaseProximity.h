@@ -14,7 +14,7 @@ namespace sofa::collisionalgorithm {
 /*!
  * \brief Enumeration for proximity types to enable fast type checking without RTTI
  */
-enum class ProximityType { Point, Edge, Triangle, Tetrahedron, Fixed, Mechanical, Multi, Unknown };
+enum class ProximityType { Point, Edge, Triangle, Tetrahedron, Fixed, Mechanical, Multi, HermiteEdge, Unknown };
 
 /*!
  * \brief The BaseProximity class is the basic abstract proximity class

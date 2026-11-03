@@ -84,7 +84,8 @@ TEST_F(FindClosestProximityTest, GridSearchMatchesExhaustiveSearch) {
 }
 
 TEST_F(FindClosestProximityTest, FilterStillRejectsFarProximities) {
-    BaseGeometry* geometry = load(kPositions, "<AABBBroadPhase name='bp' geometry='@geometry' nbox='2 2 2' method='2'/>");
+    BaseGeometry* geometry =
+        load(kPositions, "<AABBBroadPhase name='bp' geometry='@geometry' nbox='2 2 2' method='2'/>");
     ASSERT_NE(geometry, nullptr);
     // nothing within 0.1 of x = 5 ; the point at 2.7 is the closest one within 3
     EXPECT_TRUE(std::isnan(closestX(geometry, 5.0, 0.1)));

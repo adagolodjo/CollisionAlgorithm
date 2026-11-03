@@ -37,7 +37,22 @@ public:
     }
 
     void addContributions(MatrixDerivRowIterator& c_it, const sofa::type::Vec3& N, double fact) const {
+        c_it.addCol(m_pid, forceToDeriv(N * fact));
+    }
+
+    /// Full contribution (force and, for a rigid state, torque) of a direction given as a Deriv of the state
+    void addDerivContributions(MatrixDerivRowIterator& c_it, const Deriv1& N, double fact) const {
         c_it.addCol(m_pid, N * fact);
+    }
+
+    /// Linear and angular velocity of the frame (the velocity of the point for a Vec3 state)
+    Deriv1 getRigidVelocity(core::VecDerivId v = core::vec_id::write_access::velocity) const {
+        return m_geometry->getDeriv(m_pid, v);
+    }
+
+    /// Centre and orientation of the frame (rigid states only; the position of the point for a Vec3 state)
+    Coord getRigidPosition(core::VecCoordId v = core::vec_id::write_access::position) const {
+        return m_geometry->getCoord(m_pid, v);
     }
 
     /// return proximiy position in a Vec3
@@ -74,6 +89,20 @@ public:
         c1_d.endEdit();
     }
 
+    /// Same with directions given as Derivs of the state (force and torque on a rigid frame)
+    void buildDerivJacobianConstraint(core::MultiMatrixDerivId cId, const sofa::type::vector<Deriv1>& dir, double fact,
+                                      Index constraintId) const {
+        DataMatrixDeriv& c1_d = *cId[m_geometry->getState()].write();
+        MatrixDeriv& c1 = *c1_d.beginEdit();
+
+        for (Index j = 0; j < static_cast<Index>(dir.size()); j++) {
+            MatrixDerivRowIterator c_it = c1.writeLine(constraintId + j);
+            addDerivContributions(c_it, dir[j], fact);
+        }
+
+        c1_d.endEdit();
+    }
+
     void storeLambda(const core::ConstraintParams* cParams, core::MultiVecDerivId resId, Index cid_global,
                      Index cid_local, const sofa::linearalgebra::BaseVector* lambda) const override {
         auto res = sofa::helper::getWriteAccessor(*resId[m_geometry->getState()].write());
@@ -102,6 +131,20 @@ public:
     }
 
 protected:
+    /// A force on the point as a Deriv of the state (no torque: the point is the centre of the frame)
+    static Deriv1 forceToDeriv(const sofa::type::Vec3& f) {
+        return forceToDerivImpl(f, static_cast<Deriv1*>(nullptr));
+    }
+    template <class D>
+    static D forceToDerivImpl(const sofa::type::Vec3& f, D*) {
+        return D(f);
+    }
+    template <class Real>
+    static defaulttype::RigidDeriv<3, Real> forceToDerivImpl(const sofa::type::Vec3& f,
+                                                             defaulttype::RigidDeriv<3, Real>*) {
+        return defaulttype::RigidDeriv<3, Real>(f, sofa::type::Vec3(0, 0, 0));
+    }
+
     TBaseGeometry<DataTypes>* m_geometry;
     unsigned m_pid;
 };

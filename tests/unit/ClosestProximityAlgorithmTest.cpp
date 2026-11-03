@@ -44,8 +44,8 @@ public:
     Node::SPtr root;
 
     void doSetUp() override {
-        this->loadPlugins({"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic",
-                           "CollisionAlgorithm"});
+        this->loadPlugins(
+            {"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic", "CollisionAlgorithm"});
     }
 
     void doTearDown() override {
@@ -113,8 +113,8 @@ TEST_F(ClosestProximityAlgorithmTest, ProjectiveFindsTheClosestApproachOfTheEdge
 }
 
 TEST_F(ClosestProximityAlgorithmTest, ProjectiveKeepsTheDistanceOfAFlatEdge) {
-    // an edge parallel to the plane at height 1 and leaving the triangle through its slanted side x + y = 10: the distance
-    // to the triangle is 1 along the part above it, whatever the position retained there
+    // an edge parallel to the plane at height 1 and leaving the triangle through its slanted side x + y = 10: the
+    // distance to the triangle is 1 along the part above it, whatever the position retained there
     auto* algorithm = load("2 2 1", "9 9 1", "");
     ASSERT_NE(algorithm, nullptr);
     algorithm->doDetection();
@@ -135,20 +135,28 @@ TEST_F(ClosestProximityAlgorithmTest, ProjectiveMatchesAnExhaustiveSearch) {
             seed = seed * 1664525u + 1013904223u;
             return (seed >> 8) / double(1 << 24);
         };
-        for (int i = 0; i < 40; i++) points.push_back(sofa::type::Vec3(-2 + 14 * rnd(), -2 + 14 * rnd(), 0.2 + 5 * rnd()));
+        for (int i = 0; i < 40; i++)
+            points.push_back(sofa::type::Vec3(-2 + 14 * rnd(), -2 + 14 * rnd(), 0.2 + 5 * rnd()));
         std::stringstream positions, edges;
         positions.precision(17);
-        for (size_t i = 0; i < points.size(); i++) positions << points[i][0] << " " << points[i][1] << " " << points[i][2] << "  ";
+        for (size_t i = 0; i < points.size(); i++)
+            positions << points[i][0] << " " << points[i][1] << " " << points[i][2] << "  ";
         for (size_t i = 0; i + 1 < points.size(); i += 2) edges << i << " " << i + 1 << "  ";
-        scene << "<EdgeSetTopologyContainer name='topology' position='" << positions.str() << "' edges='" << edges.str() << "'/>"
-              << "<MechanicalObject name='state' template='Vec3d' position='" << positions.str() << "'/>"
-              << "<EdgeGeometry name='geometry' mstate='@state' topology='@topology'/></Node>"
-              << "<Node name='surface'>"
-              << "<TriangleSetTopologyContainer name='topology' position='0 0 0  10 0 0  0 10 1  10 10 0' triangles='0 1 2  1 3 2'/>"
-              << "<MechanicalObject name='state' template='Vec3d' position='0 0 0  10 0 0  0 10 1  10 10 0'/>"
-              << "<TriangleGeometry name='geometry' mstate='@state' topology='@topology'/>"
-              << (grid ? "<AABBBroadPhase name='broadphase' geometry='@geometry' isStatic='true' method='2' nbox='3 3 1'/>" : "")
-              << "</Node><ClosestProximityAlgorithm name='algorithm' from='@rod/geometry' dest='@surface/geometry' distance='3'/></Node>";
+        scene
+            << "<EdgeSetTopologyContainer name='topology' position='" << positions.str() << "' edges='" << edges.str()
+            << "'/>"
+            << "<MechanicalObject name='state' template='Vec3d' position='" << positions.str() << "'/>"
+            << "<EdgeGeometry name='geometry' mstate='@state' topology='@topology'/></Node>"
+            << "<Node name='surface'>"
+            << "<TriangleSetTopologyContainer name='topology' position='0 0 0  10 0 0  0 10 1  10 10 0' triangles='0 1 "
+               "2  1 3 2'/>"
+            << "<MechanicalObject name='state' template='Vec3d' position='0 0 0  10 0 0  0 10 1  10 10 0'/>"
+            << "<TriangleGeometry name='geometry' mstate='@state' topology='@topology'/>"
+            << (grid
+                    ? "<AABBBroadPhase name='broadphase' geometry='@geometry' isStatic='true' method='2' nbox='3 3 1'/>"
+                    : "")
+            << "</Node><ClosestProximityAlgorithm name='algorithm' from='@rod/geometry' dest='@surface/geometry' "
+               "distance='3'/></Node>";
         root = SceneLoaderXML::loadFromMemory("testscene", scene.str().c_str());
         ASSERT_NE(root, nullptr);
         root->init(sofa::core::execparams::defaultInstance());
@@ -189,7 +197,8 @@ TEST_F(ClosestProximityAlgorithmTest, ProjectiveMatchesAnExhaustiveSearch) {
                         if (ok) break;
                     }
                 }
-                if (!ok) ADD_FAILURE() << "edge " << i / 2 << ": exact distance " << best << ", pairs " << output.size();
+                if (!ok)
+                    ADD_FAILURE() << "edge " << i / 2 << ": exact distance " << best << ", pairs " << output.size();
                 found += ok;
             }
         }

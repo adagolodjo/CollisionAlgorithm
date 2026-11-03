@@ -8,6 +8,8 @@ set(UNIT_TEST_SOURCES
     AABBBroadPhaseTest.cpp
     ClosestProximityAlgorithmTest.cpp
     Find2DClosestProximityTest.cpp
+    HermiteEdgeTest.cpp
+    RigidGeometryTest.cpp
     FindClosestProximityTest.cpp
     ProjectTest.cpp
     SubsetGeometryTest.cpp
