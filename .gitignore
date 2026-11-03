@@ -42,3 +42,4 @@ compile_commands.json
 
 # ignore cached bytecode-compiled python scene files
 *__pycache__/
+Changes.md
