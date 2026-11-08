@@ -31,7 +31,25 @@ ClosestProximityAlgorithm::ClosestProximityAlgorithm()
           "Golden-section refinements of the position of the closest approach along the edge (with 'projective').")),
       d_distance(initData(&d_distance, std::numeric_limits<SReal>::max(), "distance",
                           "Farthest distance between the two proximities of a pair.")),
-      d_drawCollision(initData(&d_drawCollision, false, "drawcollision", "Draw the pairs.")) {
+      d_drawCollision(initData(&d_drawCollision, false, "drawcollision", "Draw the pairs.")),
+      d_mergeDuplicates(initData(&d_mergeDuplicates, false, "mergeDuplicates",
+                                 "Keep only the closest of the pairs that have the same point on both geometries (see the tolerances).")),
+      d_mergeToleranceFrom(initData(&d_mergeToleranceFrom, 0.1, "mergeToleranceFrom",
+                                    "Distance under which two points of 'from' are the same point (with mergeDuplicates).")),
+      d_mergeToleranceDest(initData(&d_mergeToleranceDest, 0.5, "mergeToleranceDest",
+                                    "Distance under which two points of 'dest' are the same point (with mergeDuplicates).")),
+      d_numMerged(initData(&d_numMerged, 0, "numMerged", "Pairs removed by mergeDuplicates in the last detection.")),
+      d_matchPairs(initData(&d_matchPairs, false, "matchPairs",
+                            "Match the pairs with those of the previous step and publish the counts below.")),
+      d_numPairs(initData(&d_numPairs, 0, "numPairs", "Pairs of the last detection (with matchPairs).")),
+      d_numMatchedExact(initData(&d_numMatchedExact, 0, "numMatchedExact",
+                                 "Pairs found again on the same rod element and the same surface element (with matchPairs).")),
+      d_numMatchedCoarse(initData(&d_numMatchedCoarse, 0, "numMatchedCoarse",
+                                  "Pairs found again on the same rod element but another surface element (with matchPairs).")) {
+    d_numMerged.setReadOnly(true);
+    d_numPairs.setReadOnly(true);
+    d_numMatchedExact.setReadOnly(true);
+    d_numMatchedCoarse.setReadOnly(true);
 }
 
 double ClosestProximityAlgorithm::getMaxDistance() const {
@@ -44,6 +62,56 @@ double ClosestProximityAlgorithm::getMaxDistance() const {
 }
 
 void ClosestProximityAlgorithm::doDetection() {
+    detect();
+    if (d_mergeDuplicates.getValue()) mergeDuplicatePairs();
+    if (!d_matchPairs.getValue()) return;
+    m_matcher.update(d_output.getValue());
+    d_numPairs.setValue(static_cast<int>(m_matcher.count()));
+    d_numMatchedExact.setValue(static_cast<int>(m_matcher.exactCount()));
+    d_numMatchedCoarse.setValue(static_cast<int>(m_matcher.coarseCount()));
+}
+
+void ClosestProximityAlgorithm::mergeDuplicatePairs() {
+    auto& output = *d_output.beginEdit();
+    const unsigned n = output.size();
+    const double tolFrom = d_mergeToleranceFrom.getValue(), tolDest = d_mergeToleranceDest.getValue();
+    std::vector<type::Vec3> from(n), dest(n);
+    std::vector<double> distance(n);
+    for (unsigned i = 0; i < n; i++) {
+        from[i] = output[i].first->getPosition();
+        dest[i] = output[i].second->getPosition();
+        distance[i] = (from[i] - dest[i]).norm();
+    }
+    // a pair is dropped if an earlier-kept pair is the same on both sides and at most as far; if the new one is closer it replaces it
+    std::vector<int> kept;
+    kept.reserve(n);
+    for (unsigned i = 0; i < n; i++) {
+        int duplicateOf = -1;
+        for (unsigned k = 0; k < kept.size(); k++) {
+            const int j = kept[k];
+            if ((from[i] - from[j]).norm() <= tolFrom && (dest[i] - dest[j]).norm() <= tolDest) {
+                duplicateOf = static_cast<int>(k);
+                break;
+            }
+        }
+        if (duplicateOf < 0) kept.push_back(static_cast<int>(i));
+        else if (distance[i] < distance[kept[duplicateOf]]) kept[duplicateOf] = static_cast<int>(i);
+    }
+    d_numMerged.setValue(static_cast<int>(n - kept.size()));
+    if (kept.size() == n) {
+        d_output.endEdit();
+        return;
+    }
+    std::sort(kept.begin(), kept.end());  // keep the order of detection
+    std::vector<std::pair<BaseProximity::SPtr, BaseProximity::SPtr>> pairs;
+    pairs.reserve(kept.size());
+    for (int j : kept) pairs.emplace_back(output[j].first, output[j].second);
+    output.clear();
+    for (auto& p : pairs) output.add(p.first, p.second);
+    d_output.endEdit();
+}
+
+void ClosestProximityAlgorithm::detect() {
     auto& output = *d_output.beginEdit();
     output.clear();
 

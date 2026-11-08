@@ -5,6 +5,7 @@
 #include <CollisionAlgorithm/BaseOperation.h>
 #include <CollisionAlgorithm/DataDetectionOutput.h>
 #include <CollisionAlgorithm/config.h>
+#include <CollisionAlgorithm/toolbox/ProximityKey.h>
 
 namespace sofa::collisionalgorithm {
 
@@ -39,15 +40,36 @@ public:
     Data<int> d_projectiveIterations;
     Data<SReal> d_distance;
     Data<bool> d_drawCollision;
+    /// Keep one pair of several that have the same point on both sides (two edges of the rod keep the same node, facing the same
+    /// point of the surface).  The pair with the smallest distance is kept.  Off by default.
+    Data<bool> d_mergeDuplicates;
+    Data<SReal> d_mergeToleranceFrom;  ///< two pairs are duplicates if their points on 'from' are closer than this ...
+    Data<SReal> d_mergeToleranceDest;  ///< ... and their points on 'dest' are closer than this
+    Data<int> d_numMerged;             ///< pairs removed from the last detection (with mergeDuplicates)
+    /// Match the pairs of every step with those of the previous step (see PairMatcher) and publish the counts.
+    Data<bool> d_matchPairs;
+    Data<int> d_numPairs;         ///< pairs of the last detection
+    Data<int> d_numMatchedExact;  ///< pairs on the same rod element AND the same surface element as in the previous step
+    Data<int> d_numMatchedCoarse; ///< pairs on the same rod element only (the contact moved to another surface element)
 
     ClosestProximityAlgorithm();
 
     void doDetection() override;
 
+    /// Matching of the pairs with the previous step's (filled when `matchPairs` is true).
+    const PairMatcher& pairMatcher() const {
+        return m_matcher;
+    }
+
     void draw(const core::visual::VisualParams* vparams) override;
 
     /// Smallest of `distance` and of the `distance` of the DistanceFilters of this algorithm.
     double getMaxDistance() const;
+
+protected:
+    void detect();
+    void mergeDuplicatePairs();
+    PairMatcher m_matcher;
 };
 
 }  // namespace sofa::collisionalgorithm

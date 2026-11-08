@@ -13,6 +13,7 @@ set(UNIT_TEST_SOURCES
     FindClosestProximityTest.cpp
     ProjectTest.cpp
     SubsetGeometryTest.cpp
+    ProximityKeyTest.cpp
 )
 
 foreach(test_file ${UNIT_TEST_SOURCES})
