@@ -66,6 +66,7 @@ set(HEADER_FILES
     "${COLLISIONALGORITHM_SRC}/toolbox/DistanceDerivatives.h"
     "${COLLISIONALGORITHM_SRC}/toolbox/JacobianSink.h"
     "${COLLISIONALGORITHM_SRC}/toolbox/ProximityKey.h"
+    "${COLLISIONALGORITHM_SRC}/toolbox/TimeOfImpact.h"
     "${COLLISIONALGORITHM_SRC}/toolbox/EdgeToolBox.h"
     "${COLLISIONALGORITHM_SRC}/toolbox/HermiteEdgeToolBox.h"
     "${COLLISIONALGORITHM_SRC}/toolbox/PointToolBox.h"

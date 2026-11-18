@@ -1,0 +1,227 @@
+#include <CollisionAlgorithm/toolbox/TimeOfImpact.h>
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <random>
+
+namespace ccd = sofa::collisionalgorithm::toolbox::ccd;
+using ccd::Vec3;
+using Tri = std::array<Vec3, 3>;
+using Seg = std::array<Vec3, 2>;
+
+namespace {
+
+const Tri kFloor = {Vec3(-1, -1, 0), Vec3(1, -1, 0), Vec3(0, 1, 0)};
+const Tri kStill = {Vec3(0, 0, 0), Vec3(0, 0, 0), Vec3(0, 0, 0)};
+
+struct Rng {
+    std::mt19937 gen{12345};
+    double u(double a, double b) { return std::uniform_real_distribution<double>(a, b)(gen); }
+    Vec3 v(double a, double b) { return Vec3(u(a, b), u(a, b), u(a, b)); }
+};
+
+}  // namespace
+
+TEST(TimeOfImpactTest, DistanceFunctions) {
+    // point above the interior, an edge and a corner of the floor triangle
+    EXPECT_NEAR(ccd::pointTriangleDistance(Vec3(0, -0.5, 2), kFloor[0], kFloor[1], kFloor[2]), 2.0, 1e-12);
+    EXPECT_NEAR(ccd::pointTriangleDistance(Vec3(0, -3, 0), kFloor[0], kFloor[1], kFloor[2]), 2.0, 1e-12);
+    EXPECT_NEAR(ccd::pointTriangleDistance(Vec3(3, -1, 0), kFloor[0], kFloor[1], kFloor[2]), 2.0, 1e-12);
+    // skew segments at distance 1
+    EXPECT_NEAR(ccd::segmentSegmentDistance(Vec3(-1, 0, 0), Vec3(1, 0, 0), Vec3(0, -1, 1), Vec3(0, 1, 1)), 1.0, 1e-12);
+    // parallel segments
+    EXPECT_NEAR(ccd::segmentSegmentDistance(Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 2, 0), Vec3(1, 2, 0)), 2.0, 1e-12);
+    // a segment that crosses the triangle is at distance 0, one that stops above it is not
+    EXPECT_EQ(ccd::segmentTriangleDistance(Vec3(0, -0.5, -1), Vec3(0, -0.5, 1), kFloor[0], kFloor[1], kFloor[2]), 0.0);
+    EXPECT_NEAR(ccd::segmentTriangleDistance(Vec3(0, -0.5, 0.3), Vec3(0, -0.5, 1), kFloor[0], kFloor[1], kFloor[2]), 0.3,
+                1e-12);
+}
+
+TEST(TimeOfImpactTest, PointStraightDownOnAFloor) {
+    // analytic: the point reaches z = 0 at t = 0.5; the result is conservative and within the tolerance
+    const auto r = ccd::pointTriangle(Vec3(0, -0.4, 1), Vec3(0, 0, -2), kFloor, kStill, 0.0, 0.1);
+    EXPECT_TRUE(r.hit);
+    EXPECT_LE(r.t, 0.5 + 1e-12);
+    EXPECT_GE(r.t, 0.5 - 0.1 * 1.0 / 2.0 - 1e-12);  // gap0 = 1, relative speed = 2
+    EXPECT_GE(r.distanceAtT, 0.0);
+}
+
+TEST(TimeOfImpactTest, PointWithSeparation) {
+    // with a separation of 0.2 the impact is at z = 0.2, i.e. t = 0.4
+    const auto r = ccd::pointTriangle(Vec3(0, -0.4, 1), Vec3(0, 0, -2), kFloor, kStill, 0.2, 0.05);
+    EXPECT_TRUE(r.hit);
+    EXPECT_LE(r.t, 0.4 + 1e-12);
+    EXPECT_GE(r.t, 0.4 - 0.05 * 0.8 / 2.0 - 1e-12);
+    EXPECT_GE(r.distanceAtT, 0.2 - 1e-12);
+}
+
+TEST(TimeOfImpactTest, NoImpactCases) {
+    // parallel to the floor, and aimed at the side of the triangle
+    EXPECT_FALSE(ccd::pointTriangle(Vec3(0, 0, 1), Vec3(3, 0, 0), kFloor, kStill).hit);
+    EXPECT_FALSE(ccd::pointTriangle(Vec3(5, 0, 1), Vec3(0, 0, -2), kFloor, kStill).hit);
+    // too short to arrive
+    EXPECT_FALSE(ccd::pointTriangle(Vec3(0, 0, 1), Vec3(0, 0, -0.5), kFloor, kStill).hit);
+    // no motion at all
+    EXPECT_FALSE(ccd::pointTriangle(Vec3(0, 0, 1), Vec3(0, 0, 0), kFloor, kStill).hit);
+}
+
+TEST(TimeOfImpactTest, AlreadyInContactIsAnImpactAtZero) {
+    const auto r = ccd::pointTriangle(Vec3(0, -0.4, 0.05), Vec3(0, 0, 1), kFloor, kStill, 0.1);
+    EXPECT_TRUE(r.hit);
+    EXPECT_EQ(r.t, 0.0);
+}
+
+TEST(TimeOfImpactTest, MovingTriangleTowardAPoint) {
+    // the triangle rises by 2 toward a fixed point at height 1: impact at t = 0.5
+    const Tri rise = {Vec3(0, 0, 2), Vec3(0, 0, 2), Vec3(0, 0, 2)};
+    const auto r = ccd::pointTriangle(Vec3(0, -0.4, 1), Vec3(0, 0, 0), kFloor, rise, 0.0, 0.05);
+    EXPECT_TRUE(r.hit);
+    EXPECT_LE(r.t, 0.5 + 1e-12);
+    EXPECT_GE(r.t, 0.5 - 0.05 * 0.5 - 1e-12);
+}
+
+TEST(TimeOfImpactTest, EdgeGrazingAFloor) {
+    // an edge parallel to the floor, above its interior, falls by 2
+    const Seg edge = {Vec3(-0.3, -0.5, 1), Vec3(0.3, -0.5, 1)};
+    const Seg fall = {Vec3(0, 0, -2), Vec3(0, 0, -2)};
+    const auto r = ccd::edgeTriangle(edge, fall, kFloor, kStill, 0.0, 0.05);
+    EXPECT_TRUE(r.hit);
+    EXPECT_LE(r.t, 0.5 + 1e-12);
+    EXPECT_GE(r.t, 0.5 - 0.05 * 0.5 - 1e-12);
+    // the same edge shifted so that it misses the triangle
+    const Seg far = {Vec3(3, -0.5, 1), Vec3(4, -0.5, 1)};
+    EXPECT_FALSE(ccd::edgeTriangle(far, fall, kFloor, kStill).hit);
+}
+
+TEST(TimeOfImpactTest, EdgeCrossingAtTheStart) {
+    const Seg through = {Vec3(0, -0.5, -1), Vec3(0, -0.5, 1)};
+    const auto r = ccd::edgeTriangle(through, {Vec3(0, 0, 0), Vec3(0, 0, 0)}, kFloor, kStill);
+    EXPECT_TRUE(r.hit);
+    EXPECT_EQ(r.t, 0.0);
+}
+
+TEST(TimeOfImpactTest, CoplanarMotion) {
+    // degenerate case: the point moves inside the plane of the triangle and reaches its side (x = 0.7 at y = -0.4)
+    // at t = (3 - 0.7) / 4 = 0.575
+    const auto r = ccd::pointTriangle(Vec3(3, -0.4, 0), Vec3(-4, 0, 0), kFloor, kStill, 0.0, 0.05);
+    EXPECT_TRUE(r.hit);
+    EXPECT_LE(r.t, 0.575 + 1e-12);
+    EXPECT_GE(r.t, 0.4);
+}
+
+// Reference: dense sampling of the step. The first sample at which the distance is <= minDistance is later than or
+// equal to the true first contact, so a conservative result must be <= that sample.
+namespace {
+template <class Dist>
+double firstContactBySampling(Dist&& dist, double minDistance, int samples) {
+    for (int i = 0; i <= samples; i++) {
+        const double t = double(i) / samples;
+        if (dist(t) <= minDistance) return t;
+    }
+    return -1;
+}
+}  // namespace
+
+TEST(TimeOfImpactTest, PointTriangleNoFalseNegativeOnRandomConfigurations) {
+    Rng rng;
+    int hits = 0, missedBySampling = 0, tooLate = 0, tooEarly = 0;
+    const int N = 10000;
+    for (int n = 0; n < N; n++) {
+        const Vec3 p = rng.v(-1, 1), dp = rng.v(-1.5, 1.5);
+        Tri tri, dtri;
+        for (int k = 0; k < 3; k++) {
+            tri[k] = rng.v(-1, 1);
+            dtri[k] = rng.v(-1, 1);
+        }
+        const double minD = (n % 2) ? 0.0 : 0.03;
+        const double tol = 0.1;
+        const auto r = ccd::pointTriangle(p, dp, tri, dtri, minD, tol);
+        auto dist = [&](double t) {
+            return ccd::pointTriangleDistance(p + dp * t, tri[0] + dtri[0] * t, tri[1] + dtri[1] * t,
+                                              tri[2] + dtri[2] * t);
+        };
+        const double ts = firstContactBySampling(dist, minD, 4000);
+        if (ts >= 0) {
+            if (!r.hit || r.t > ts + 1e-12) tooLate++;  // false negative or late result
+        }
+        if (r.hit) {
+            hits++;
+            if (ts < 0) missedBySampling++;  // an impact the sampling did not see (grazing, between two samples)
+            // the returned time is safe: not closer than the separation, and not farther than the tolerance
+            const double d0 = dist(0);
+            if (r.t > 0 && (r.distanceAtT < minD - 1e-12 || r.distanceAtT > minD + tol * (d0 - minD) + 1e-9))
+                tooEarly++;
+        }
+    }
+    std::printf("[ info ] %d configurations: %d impacts, %d not seen by the sampling, %d late or missed, %d out of the tolerance\n",
+                N, hits, missedBySampling, tooLate, tooEarly);
+    EXPECT_EQ(tooLate, 0);
+    EXPECT_EQ(tooEarly, 0);
+    EXPECT_GT(hits, 500);          // the test is not vacuous
+    EXPECT_LT(hits, N - 500);
+}
+
+TEST(TimeOfImpactTest, EdgeTriangleNoFalseNegativeOnRandomConfigurations) {
+    Rng rng;
+    int hits = 0, tooLate = 0, tooEarly = 0;
+    const int N = 10000;
+    for (int n = 0; n < N; n++) {
+        Seg e, de;
+        Tri tri, dtri;
+        for (int k = 0; k < 2; k++) {
+            e[k] = rng.v(-1, 1);
+            de[k] = rng.v(-1.5, 1.5);
+        }
+        for (int k = 0; k < 3; k++) {
+            tri[k] = rng.v(-1, 1);
+            dtri[k] = rng.v(-1, 1);
+        }
+        const double minD = (n % 2) ? 0.0 : 0.03;
+        const double tol = 0.1;
+        const auto r = ccd::edgeTriangle(e, de, tri, dtri, minD, tol);
+        auto dist = [&](double t) {
+            return ccd::segmentTriangleDistance(e[0] + de[0] * t, e[1] + de[1] * t, tri[0] + dtri[0] * t,
+                                                tri[1] + dtri[1] * t, tri[2] + dtri[2] * t);
+        };
+        const double ts = firstContactBySampling(dist, minD, 4000);
+        if (ts >= 0 && (!r.hit || r.t > ts + 1e-12)) tooLate++;
+        if (r.hit) {
+            hits++;
+            const double d0 = dist(0);
+            if (r.t > 0 && (r.distanceAtT < minD - 1e-12 || r.distanceAtT > minD + tol * (d0 - minD) + 1e-9))
+                tooEarly++;
+        }
+    }
+    std::printf("[ info ] %d configurations: %d impacts, %d late or missed, %d out of the tolerance\n", N, hits, tooLate,
+                tooEarly);
+    EXPECT_EQ(tooLate, 0);
+    EXPECT_EQ(tooEarly, 0);
+    EXPECT_GT(hits, 500);
+    EXPECT_LT(hits, N - 500);
+}
+
+TEST(TimeOfImpactTest, CostOfARodAgainstAMesh) {
+    // 70 edges of a rod against 5000 triangles, each pair tested without any pruning: an upper bound of the cost
+    // (the broad phase would keep a few percent of the pairs)
+    Rng rng;
+    std::vector<Tri> tris(5000);
+    for (auto& t : tris) {
+        const Vec3 c = rng.v(-1, 1);
+        for (auto& v : t) v = c + rng.v(-0.05, 0.05);
+    }
+    std::vector<Seg> edges(70), dedges(70);
+    for (int i = 0; i < 70; i++) {
+        const Vec3 c = rng.v(-1, 1);
+        edges[i] = {c, c + rng.v(-0.05, 0.05)};
+        dedges[i] = {Vec3(0.05, 0, 0), Vec3(0.05, 0, 0)};
+    }
+    const Tri still = kStill;
+    int hits = 0;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 70; i++)
+        for (const auto& t : tris) hits += ccd::edgeTriangle(edges[i], dedges[i], t, still, 0.0, 0.1).hit;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("[ info ] 350000 edge-triangle tests without pruning: %.1f ms (%.3f us per test), %d impacts\n", ms,
+                ms * 1000 / 350000, hits);
+    SUCCEED();
+}
