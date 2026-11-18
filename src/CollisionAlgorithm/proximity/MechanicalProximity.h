@@ -3,7 +3,7 @@
 #include <CollisionAlgorithm/BaseGeometry.h>
 #include <CollisionAlgorithm/BaseProximity.h>
 #include <CollisionAlgorithm/config.h>
-#include <CollisionAlgorithm/toolbox/DistanceDerivatives.h>
+#include <CollisionAlgorithm/toolbox/JacobianSink.h>
 
 #include <cstddef>
 

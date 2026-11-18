@@ -1,6 +1,6 @@
 #include <CollisionAlgorithm/BaseElement.h>
 #include <CollisionAlgorithm/elements/PointElement.h>
-#include <CollisionAlgorithm/toolbox/DistanceDerivatives.h>
+#include <CollisionAlgorithm/toolbox/JacobianSink.h>
 
 namespace sofa::collisionalgorithm {
 

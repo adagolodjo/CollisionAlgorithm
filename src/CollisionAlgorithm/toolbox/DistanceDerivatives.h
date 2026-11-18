@@ -2,7 +2,9 @@
 
 #include <CollisionAlgorithm/BaseProximity.h>
 #include <CollisionAlgorithm/config.h>
-#include <sofa/core/behavior/BaseMechanicalState.h>
+#include <CollisionAlgorithm/toolbox/JacobianSink.h>
+#include <CollisionAlgorithm/proximity/EdgeProximity.h>
+#include <CollisionAlgorithm/proximity/TriangleProximity.h>
 
 #include <algorithm>
 #include <array>
@@ -31,51 +33,6 @@ namespace sofa::collisionalgorithm {
  *    that comes from the motion of the closest points; it is exact when the proximities are fixed to their elements.
  */
 
-/// Identifies one point (or frame) of a mechanical state
-struct DofKey {
-    const sofa::core::behavior::BaseMechanicalState* state = nullptr;
-    unsigned index = 0;
-
-    bool operator<(const DofKey& o) const {
-        return (state != o.state) ? (std::less<const void*>()(state, o.state)) : (index < o.index);
-    }
-    bool operator==(const DofKey& o) const {
-        return state == o.state && index == o.index;
-    }
-};
-
-/// Derivative with respect to one point: 3 values (x, y, z), or 6 for a frame (force, then torque)
-typedef std::array<double, 6> DofBlock;
-
-/// Collects the rows that proximities would write in the constraint matrix
-class SOFA_COLLISIONALGORITHM_API JacobianSink {
-public:
-    /// The sink of the current thread, nullptr when proximities write in the constraint matrix as usual
-    static JacobianSink* current();
-
-    /// Installs a sink for the lifetime of the object
-    class Scope {
-    public:
-        explicit Scope(JacobianSink& sink);
-        ~Scope();
-        Scope(const Scope&) = delete;
-        Scope& operator=(const Scope&) = delete;
-
-    private:
-        JacobianSink* m_previous;
-    };
-
-    /// Adds `n` values to the block (state, index) of a row
-    void add(unsigned row, const sofa::core::behavior::BaseMechanicalState* state, unsigned index, const double* values,
-             unsigned n) {
-        if (row >= rows.size()) rows.resize(row + 1);
-        DofBlock& block = rows[row][DofKey{state, index}];
-        for (unsigned i = 0; i < n && i < block.size(); i++) block[i] += values[i];
-    }
-
-    std::vector<std::map<DofKey, DofBlock> > rows;
-};
-
 typedef std::map<DofKey, DofBlock> SparseGradient;
 typedef std::array<double, 36> DofBlock66;  ///< row-major 6x6 (only the 3x3 upper-left block is used for a point)
 typedef std::map<std::pair<DofKey, DofKey>, DofBlock66> SparseHessian;
@@ -84,15 +41,108 @@ struct DistanceDerivatives {
     double distance = 0.0;
     sofa::type::Vec3 normal;  ///< unit vector from the destination proximity to the origin proximity
     SparseGradient gradient;  ///< d(distance)/dx
-    SparseHessian hessian;    ///< d2(distance)/dx2 with frozen barycentric coordinates (only if requested)
+    SparseHessian hessian;    ///< d2(distance)/dx2 (only if requested), see the header comment
+    bool projectionTermApplied = false;  ///< true when `hessian` includes the motion of the closest points
 };
+
+namespace detail {
+
+/// The vertices of an Edge or Triangle proximity and its barycentric weights; empty for any other proximity
+struct SideParameters {
+    std::vector<BaseProximity::SPtr> vertices;
+    std::vector<double> weights;
+    bool supported = false;  ///< false: the proximity may have free parameters that this code does not know
+};
+
+inline SideParameters describeSide(const BaseProximity& proximity) {
+    SideParameters side;
+    // the accessors below only read, but are not const in the proximity classes
+    BaseProximity& p = const_cast<BaseProximity&>(proximity);
+    switch (proximity.getProximityType()) {
+        case ProximityType::Mechanical:
+        case ProximityType::Point:
+        case ProximityType::Fixed:
+            side.supported = true;  // attached to one point: no free parameter
+            break;
+        case ProximityType::Edge: {
+            auto& e = static_cast<EdgeProximity&>(p);
+            side.vertices = {e.element()->getP0(), e.element()->getP1()};
+            side.weights = {e.f0(), e.f1()};
+            side.supported = true;
+            break;
+        }
+        case ProximityType::Triangle: {
+            auto& tri = static_cast<TriangleProximity&>(p);
+            side.vertices = {tri.element()->getP0(), tri.element()->getP1(), tri.element()->getP2()};
+            side.weights = {tri.f0(), tri.f1(), tri.f2()};
+            side.supported = true;
+            break;
+        }
+        default:
+            break;  // Hermite, tetrahedron, multi: parameters not handled
+    }
+    return side;
+}
+
+/// Directions (changes of the weights, summing to 0) that keep a proximity on the part of its element where it lies:
+/// a weight at 0 is on the boundary and stays there
+inline std::vector<std::vector<double> > freeDirections(const std::vector<double>& weights, double eps = 1e-9) {
+    std::vector<unsigned> free;
+    for (unsigned i = 0; i < weights.size(); i++)
+        if (weights[i] > eps) free.push_back(i);
+    std::vector<std::vector<double> > dirs;
+    for (unsigned m = 1; m < free.size(); m++) {
+        std::vector<double> d(weights.size(), 0.0);
+        d[free[m]] = 1.0;
+        d[free[0]] = -1.0;
+        dirs.push_back(d);
+    }
+    return dirs;
+}
+
+/// Inverse of a small symmetric positive matrix (size <= 3) by Gauss-Jordan; false if (nearly) singular
+inline bool invertSmall(std::vector<std::vector<double> > a, std::vector<std::vector<double> >& inv) {
+    const unsigned n = static_cast<unsigned>(a.size());
+    inv.assign(n, std::vector<double>(n, 0.0));
+    double scale = 0.0;
+    for (unsigned i = 0; i < n; i++) {
+        inv[i][i] = 1.0;
+        for (unsigned j = 0; j < n; j++) scale = std::max(scale, std::fabs(a[i][j]));
+    }
+    if (scale <= 0.0) return false;
+    for (unsigned c = 0; c < n; c++) {
+        unsigned pivot = c;
+        for (unsigned r = c + 1; r < n; r++)
+            if (std::fabs(a[r][c]) > std::fabs(a[pivot][c])) pivot = r;
+        if (std::fabs(a[pivot][c]) < 1e-9 * scale) return false;
+        std::swap(a[c], a[pivot]);
+        std::swap(inv[c], inv[pivot]);
+        const double d = a[c][c];
+        for (unsigned j = 0; j < n; j++) {
+            a[c][j] /= d;
+            inv[c][j] /= d;
+        }
+        for (unsigned r = 0; r < n; r++) {
+            if (r == c) continue;
+            const double f = a[r][c];
+            for (unsigned j = 0; j < n; j++) {
+                a[r][j] -= f * a[c][j];
+                inv[r][j] -= f * inv[c][j];
+            }
+        }
+    }
+    return true;
+}
+
+}  // namespace detail
 
 /*!
  * Distance of the pair (from, dest), its gradient and, if requested, its Hessian.
  * Returns false (and leaves `out` partly filled) when the two proximities coincide: the distance is not differentiable.
  */
 inline bool computeDistanceDerivatives(const BaseProximity& from, const BaseProximity& dest, DistanceDerivatives& out,
-                                       bool withHessian = false, double minDistance = 1e-12) {
+                                       bool withHessian = false, bool withProjectionTerm = false,
+                                       double minDistance = 1e-12) {
     out = DistanceDerivatives();
 
     const sofa::type::Vec3 r = from.getPosition() - dest.getPosition();
@@ -153,6 +203,95 @@ inline bool computeDistanceDerivatives(const BaseProximity& from, const BaseProx
                     }
                 }
                 out.hessian[std::make_pair(ka, kb)] = H;
+            }
+        }
+
+        if (withProjectionTerm) {
+            const detail::SideParameters sideFrom = detail::describeSide(from);
+            const detail::SideParameters sideDest = detail::describeSide(dest);
+            if (sideFrom.supported && sideDest.supported) {
+                struct Direction {
+                    const detail::SideParameters* side;
+                    double sign;  // r = p_from - p_dest
+                    std::vector<double> weights;
+                };
+                std::vector<Direction> params;
+                for (const auto& w : detail::freeDirections(sideFrom.weights)) params.push_back({&sideFrom, +1.0, w});
+                for (const auto& w : detail::freeDirections(sideDest.weights)) params.push_back({&sideDest, -1.0, w});
+                const unsigned m = static_cast<unsigned>(params.size());
+
+                if (m == 0) {
+                    out.projectionTermApplied = true;  // nothing moves: the frozen Hessian is the exact one
+                } else {
+                    // r_s (3 values) and r_xs (3 rows over the DOF) of each free direction
+                    std::vector<sofa::type::Vec3> rs(m);
+                    std::vector<std::vector<std::map<DofKey, DofBlock> > > rxs(m);
+                    for (unsigned k = 0; k < m; k++) {
+                        const Direction& dir = params[k];
+                        JacobianSink dirSink;
+                        {
+                            JacobianSink::Scope scope(dirSink);
+                            for (unsigned v = 0; v < dir.weights.size(); v++) {
+                                if (dir.weights[v] == 0.0) continue;
+                                rs[k] += dir.side->vertices[v]->getPosition() * (dir.sign * dir.weights[v]);
+                                dir.side->vertices[v]->buildJacobianConstraint(core::MultiMatrixDerivId(), axes,
+                                                                               dir.sign * dir.weights[v], 0);
+                            }
+                        }
+                        dirSink.rows.resize(3);
+                        for (const auto& row : dirSink.rows)
+                            for (const auto& entry : row) keys.push_back(entry.first);
+                        rxs[k] = dirSink.rows;
+                    }
+                    std::sort(keys.begin(), keys.end());
+                    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+
+                    auto applyA = [&](const sofa::type::Vec3& v) {
+                        sofa::type::Vec3 r;
+                        for (unsigned i = 0; i < 3; i++)
+                            for (unsigned j = 0; j < 3; j++) r[i] += A[i][j] * v[j];
+                        return r;
+                    };
+                    auto dirBlock = [&](unsigned k, unsigned i, const DofKey& key) -> const DofBlock* {
+                        auto it = rxs[k][i].find(key);
+                        return it == rxs[k][i].end() ? nullptr : &it->second;
+                    };
+
+                    std::vector<std::vector<double> > Fss(m, std::vector<double>(m, 0.0)), Binv;
+                    std::vector<sofa::type::Vec3> Ars(m);
+                    for (unsigned k = 0; k < m; k++) Ars[k] = applyA(rs[k]);
+                    for (unsigned k = 0; k < m; k++)
+                        for (unsigned l = 0; l < m; l++)
+                            for (unsigned i = 0; i < 3; i++) Fss[k][l] += rs[k][i] * Ars[l][i];
+
+                    if (detail::invertSmall(Fss, Binv)) {
+                        // F_xs,k over the DOF: J^T A r_s,k + n . d(J)/ds_k
+                        std::vector<std::map<DofKey, DofBlock> > u(m);
+                        for (unsigned k = 0; k < m; k++) {
+                            for (const DofKey& key : keys) {
+                                DofBlock b{};
+                                for (unsigned i = 0; i < 3; i++) {
+                                    if (const DofBlock* ji = rowBlock(i, key))
+                                        for (unsigned c = 0; c < 6; c++) b[c] += (*ji)[c] * Ars[k][i];
+                                    if (const DofBlock* di = dirBlock(k, i, key))
+                                        for (unsigned c = 0; c < 6; c++) b[c] += n[i] * (*di)[c];
+                                }
+                                u[k][key] = b;
+                            }
+                        }
+                        for (const DofKey& ka : keys) {
+                            for (const DofKey& kb : keys) {
+                                DofBlock66& H = out.hessian[std::make_pair(ka, kb)];
+                                for (unsigned k = 0; k < m; k++)
+                                    for (unsigned l = 0; l < m; l++)
+                                        for (unsigned p = 0; p < 6; p++)
+                                            for (unsigned q = 0; q < 6; q++)
+                                                H[p * 6 + q] -= Binv[k][l] * u[k][ka][p] * u[l][kb][q];
+                            }
+                        }
+                        out.projectionTermApplied = true;
+                    }
+                }
             }
         }
     }

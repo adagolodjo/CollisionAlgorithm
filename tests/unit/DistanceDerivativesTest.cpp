@@ -1,4 +1,5 @@
 #include <CollisionAlgorithm/algorithm/ClosestProximityAlgorithm.h>
+#include <CollisionAlgorithm/BaseGeometry.h>
 #include <CollisionAlgorithm/toolbox/DistanceDerivatives.h>
 #include <gtest/gtest.h>
 #include <sofa/core/ExecParams.h>
@@ -82,9 +83,14 @@ public:
         root.reset();
     }
 
-    void load(Kind k) {
+    void load(Kind k, const std::vector<Coords>& custom = {}) {
         kind = k;
         Coords a{2, 2, 3}, b{3.2, 2.4, 1.5}, c{4.3, 3.1, 2.6};
+        if (custom.size() == 3) {
+            a = custom[0];
+            b = custom[1];
+            c = custom[2];
+        }
         if (k == Kind::Hermite) {
             // level frames whose tangents point down, up, down: each curve dips between its ends, so the closest point
             // is inside the curve (a closest point at an end would not depend on the orientations)
@@ -100,8 +106,8 @@ public:
         } else {
             if (k == Kind::Frames) {
                 // frames tilted by different angles about different axes (unit quaternions)
-                rod = {{2, 2, 3, 0.1, 0.2, 0.05, 0.9726}, {3.2, 2.4, 1.5, -0.2, 0.1, 0.3, 0.9274},
-                       {4.3, 3.1, 2.6, 0.05, -0.15, 0.2, 0.9655}};
+                rod = {{a[0], a[1], a[2], 0.1, 0.2, 0.05, 0.9726}, {b[0], b[1], b[2], -0.2, 0.1, 0.3, 0.9274},
+                       {c[0], c[1], c[2], 0.05, -0.15, 0.2, 0.9655}};
             } else {
                 // rotations of +0.8, -0.8, +0.8 rad about y
                 const double s = std::sin(0.4), co = std::cos(0.4);
@@ -134,6 +140,10 @@ public:
         auto* data = root->getChild(node)->getObject("state")->findData("position");
         ASSERT_NE(data, nullptr);
         ASSERT_TRUE(data->read(toString(points)));
+        // the geometries refresh their element data (triangle planes, broad phase) at the start of a step
+        auto* geometry = dynamic_cast<sofa::collisionalgorithm::BaseGeometry*>(root->getChild(node)->getObject("geometry"));
+        ASSERT_NE(geometry, nullptr);
+        geometry->prepareDetection();
     }
 
     /// Moves the degree of freedom `c` of the point/frame of `key`: 0-2 translation, 3-5 rotation of a frame
@@ -228,6 +238,73 @@ public:
             }
         }
     }
+
+    void checkGradientOfRedetectedPairs() {
+        DistanceDerivatives dd;
+        ASSERT_TRUE(computeDistanceDerivatives(*from, *dest, dd));
+        auto redetected = [&]() {
+            algorithm->doDetection();
+            const auto& output = algorithm->d_output.getValue();
+            return output.size() ? (output[0].first->getPosition() - output[0].second->getPosition()).norm() : -1.0;
+        };
+        const double h = 1e-6;
+        for (const auto& entry : dd.gradient) {
+            for (unsigned c = 0; c < 3; c++) {
+                move(entry.first, c, +h);
+                const double dp = redetected();
+                move(entry.first, c, -h);
+                const double dm = redetected();
+                restore();
+                EXPECT_NEAR(entry.second[c], (dp - dm) / (2 * h), 1e-6)
+                    << (entry.first.state == state("rod") ? "rod " : "surface ") << entry.first.index << " comp " << c;
+            }
+        }
+    }
+
+    /// Hessian with the projection term against finite differences of the gradient of the RE-DETECTED pair
+    /// (the closest points follow the motion), translations only
+    void checkFullHessian(double tolerance, bool expectDifferentFromFrozen = true) {
+        DistanceDerivatives dd, frozen;
+        ASSERT_TRUE(computeDistanceDerivatives(*from, *dest, dd, true, true));
+        ASSERT_TRUE(computeDistanceDerivatives(*from, *dest, frozen, true, false));
+        ASSERT_TRUE(dd.projectionTermApplied);
+        ASSERT_FALSE(frozen.projectionTermApplied);
+
+        auto redetectedGradient = [&](DistanceDerivatives& g) {
+            algorithm->doDetection();
+            const auto& output = algorithm->d_output.getValue();
+            ASSERT_GE(output.size(), 1u);
+            ASSERT_TRUE(computeDistanceDerivatives(*output[0].first, *output[0].second, g));
+        };
+
+        const double h = 1e-5;
+        double largestDifference = 0.0, largestEntry = 0.0;
+        for (const auto& kb : dd.gradient) {
+            for (unsigned q = 0; q < 3; q++) {
+                DistanceDerivatives plus, minus;
+                move(kb.first, q, +h);
+                redetectedGradient(plus);
+                move(kb.first, q, -h);
+                redetectedGradient(minus);
+                restore();
+                for (const auto& ka : dd.gradient) {
+                    for (unsigned p = 0; p < 3; p++) {
+                        const double fd = (plus.gradient[ka.first][p] - minus.gradient[ka.first][p]) / (2 * h);
+                        const auto key = std::make_pair(ka.first, kb.first);
+                        const double an = dd.hessian[key][p * 6 + q];
+                        EXPECT_NEAR(an, fd, tolerance)
+                            << "block (" << (ka.first.state == state("rod") ? "rod " : "surface ") << ka.first.index
+                            << ", " << (kb.first.state == state("rod") ? "rod " : "surface ") << kb.first.index << ") "
+                            << p << q;
+                        largestDifference = std::max(largestDifference, std::fabs(an - frozen.hessian[key][p * 6 + q]));
+                        largestEntry = std::max(largestEntry, std::fabs(an));
+                    }
+                }
+            }
+        }
+        EXPECT_GT(largestEntry, 1e-4);  // the test is not vacuous
+        if (expectDifferentFromFrozen) EXPECT_GT(largestDifference, 1e-3) << "the projection term should matter here";
+    }
 };
 
 // ---- Vec3 points ----
@@ -294,24 +371,13 @@ TEST_F(DistanceDerivativesTest, PointsHessianIsSymmetricAndPositiveSemiDefinite)
 // the gradient is exact for the distance of the pairs that detection recomputes (the closest points move)
 TEST_F(DistanceDerivativesTest, PointsGradientMatchesTheDistanceOfRedetectedPairs) {
     load(Kind::Points);
-    DistanceDerivatives dd;
-    ASSERT_TRUE(computeDistanceDerivatives(*from, *dest, dd));
-    auto redetected = [&]() {
-        algorithm->doDetection();
-        const auto& output = algorithm->d_output.getValue();
-        return output.size() ? (output[0].first->getPosition() - output[0].second->getPosition()).norm() : -1.0;
-    };
-    const double h = 1e-6;
-    for (const auto& entry : dd.gradient) {
-        for (unsigned c = 0; c < 3; c++) {
-            move(entry.first, c, +h);
-            const double dp = redetected();
-            move(entry.first, c, -h);
-            const double dm = redetected();
-            restore();
-            EXPECT_NEAR(entry.second[c], (dp - dm) / (2 * h), 1e-6) << "point " << entry.first.index << " comp " << c;
-        }
-    }
+    checkGradientOfRedetectedPairs();
+}
+
+// same when the rod point is inside an edge (a corner of the triangle is the closest point of the surface)
+TEST_F(DistanceDerivativesTest, GradientMatchesRedetectedPairsWithAPointInsideAnEdge) {
+    load(Kind::Points, {{12, -1, 2}, {12.5, -1.5, 1}, {13, -1, 2.2}});
+    checkGradientOfRedetectedPairs();
 }
 
 TEST_F(DistanceDerivativesTest, CoincidentProximitiesAreNotDifferentiable) {
@@ -351,4 +417,118 @@ TEST_F(DistanceDerivativesTest, HermiteGradientMatchesFiniteDifferencesIncluding
 TEST_F(DistanceDerivativesTest, HermiteHessianBlocksWithTheSurfaceMatchFiniteDifferences) {
     load(Kind::Hermite);
     checkTranslationHessian(1e-6, true);
+}
+
+// ---- Hessian with the projection term (closest points follow the motion) ----
+
+// the rod vertex above the interior of the triangle: the distance is the distance to the plane
+TEST_F(DistanceDerivativesTest, FullHessianInsideTheTriangle) {
+    load(Kind::Points);
+    checkFullHessian(1e-6);
+}
+
+// beyond the hypotenuse: the closest point of the triangle is on an edge (one free parameter)
+TEST_F(DistanceDerivativesTest, FullHessianOnATriangleEdge) {
+    load(Kind::Points, {{6, 6, 2}, {7.5, 6.5, 1.2}, {8.5, 7.5, 2.5}});
+    checkFullHessian(1e-6);
+}
+
+// beyond a corner, the rod vertex nearest to it: both proximities sit on vertices (no free parameter), so the
+// frozen Hessian is the exact one
+TEST_F(DistanceDerivativesTest, FullHessianBetweenTwoVertices) {
+    load(Kind::Points, {{12, -1, 3}, {11, -0.5, 1}, {11.5, -1, 3}});
+    checkFullHessian(1e-6, false);
+}
+
+// A rod point INSIDE an edge facing a corner of the triangle: the point of the edge is a free parameter (the pair that
+// detection returns is only close to the optimum, so the pair is built here at the exact optimum, and the reference is
+// the gradient of the distance with the optimum recomputed, written out for this configuration)
+TEST_F(DistanceDerivativesTest, FullHessianWithAFreePointInsideAnEdge) {
+    using sofa::collisionalgorithm::EdgeProximity;
+    using sofa::collisionalgorithm::TriangleProximity;
+    load(Kind::Points, {{12, -1, 2}, {12.5, -1.5, 1}, {13, -1, 2.2}});
+    auto& detectedEdge = static_cast<EdgeProximity&>(*from);
+    auto& detectedTriangle = static_cast<TriangleProximity&>(*dest);
+
+    auto dotp = [](const Vec3& u, const Vec3& v) { return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]; };
+    auto optimum = [&](const Vec3& p, const Vec3& q, const Vec3& c) {
+        return std::max(0.0, std::min(1.0, dotp(c - p, q - p) / dotp(q - p, q - p)));
+    };
+    const Vec3 a0(rod[0][0], rod[0][1], rod[0][2]), b0(rod[1][0], rod[1][1], rod[1][2]);
+    const Vec3 c0(surface[1][0], surface[1][1], surface[1][2]);
+    const double s = optimum(a0, b0, c0);
+    ASSERT_GT(s, 0.05);
+    ASSERT_LT(s, 0.95);  // inside the edge
+    auto exactFrom = EdgeProximity::create(detectedEdge.element(), 1 - s, s);
+    auto exactDest = TriangleProximity::create(detectedTriangle.element(), 0, 1, 0);
+    ASSERT_NEAR(exactDest->getPosition()[0], c0[0], 1e-12);  // the destination is the corner
+
+    DistanceDerivatives dd;
+    ASSERT_TRUE(computeDistanceDerivatives(*exactFrom, *exactDest, dd, true, true));
+    ASSERT_TRUE(dd.projectionTermApplied);
+
+    // reference: gradient of the distance with the point of the edge re-optimised, with respect to (a, b, corner)
+    auto G = [&](const std::array<double, 9>& x) {
+        const Vec3 a(x[0], x[1], x[2]), b(x[3], x[4], x[5]), c(x[6], x[7], x[8]);
+        const double t = optimum(a, b, c);
+        const Vec3 r = a + (b - a) * t - c;
+        const Vec3 n = r / r.norm();
+        std::array<double, 9> g;
+        for (int i = 0; i < 3; i++) {
+            g[i] = (1 - t) * n[i];
+            g[3 + i] = t * n[i];
+            g[6 + i] = -n[i];
+        }
+        return g;
+    };
+    const std::array<double, 9> x0 = {a0[0], a0[1], a0[2], b0[0], b0[1], b0[2], c0[0], c0[1], c0[2]};
+    const DofKey keys[3] = {DofKey{state("rod"), 0}, DofKey{state("rod"), 1}, DofKey{state("surface"), 1}};
+    const double h = 1e-5;
+    double largestEntry = 0.0, largestFrozenGap = 0.0;
+    DistanceDerivatives frozen;
+    ASSERT_TRUE(computeDistanceDerivatives(*exactFrom, *exactDest, frozen, true, false));
+    for (int j = 0; j < 9; j++) {
+        auto xp = x0, xm = x0;
+        xp[j] += h;
+        xm[j] -= h;
+        const auto gp = G(xp), gm = G(xm);
+        for (int i = 0; i < 9; i++) {
+            const double reference = (gp[i] - gm[i]) / (2 * h);
+            const auto key = std::make_pair(keys[i / 3], keys[j / 3]);
+            const double an = dd.hessian[key][(i % 3) * 6 + (j % 3)];
+            EXPECT_NEAR(an, reference, 1e-6) << "entry " << i << "," << j;
+            largestEntry = std::max(largestEntry, std::fabs(an));
+            largestFrozenGap = std::max(largestFrozenGap, std::fabs(an - frozen.hessian[key][(i % 3) * 6 + (j % 3)]));
+        }
+    }
+    EXPECT_GT(largestEntry, 1e-3);
+    EXPECT_GT(largestFrozenGap, 1e-3) << "the projection term should matter here";
+}
+
+TEST_F(DistanceDerivativesTest, FullHessianOnRigidFrames) {
+    load(Kind::Frames);
+    checkFullHessian(1e-6);
+}
+
+// Hermite curves have free parameters this code does not know: the frozen Hessian is kept and the result says so
+TEST_F(DistanceDerivativesTest, FullHessianIsNotAppliedToHermiteCurves) {
+    load(Kind::Hermite);
+    DistanceDerivatives dd, frozen;
+    ASSERT_TRUE(computeDistanceDerivatives(*from, *dest, dd, true, true));
+    ASSERT_TRUE(computeDistanceDerivatives(*from, *dest, frozen, true, false));
+    EXPECT_FALSE(dd.projectionTermApplied);
+    for (const auto& entry : frozen.hessian)
+        for (unsigned i = 0; i < 36; i++) EXPECT_EQ(dd.hessian[entry.first][i], entry.second[i]);
+}
+
+// the full Hessian is the Hessian of a distance function: still symmetric
+TEST_F(DistanceDerivativesTest, FullHessianIsSymmetric) {
+    load(Kind::Points);
+    DistanceDerivatives dd;
+    ASSERT_TRUE(computeDistanceDerivatives(*from, *dest, dd, true, true));
+    for (const auto& entry : dd.hessian) {
+        const auto& transposed = dd.hessian[std::make_pair(entry.first.second, entry.first.first)];
+        for (unsigned p = 0; p < 6; p++)
+            for (unsigned q = 0; q < 6; q++) EXPECT_NEAR(entry.second[p * 6 + q], transposed[q * 6 + p], 1e-12);
+    }
 }
