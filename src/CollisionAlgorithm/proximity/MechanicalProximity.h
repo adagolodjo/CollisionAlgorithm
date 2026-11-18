@@ -3,6 +3,7 @@
 #include <CollisionAlgorithm/BaseGeometry.h>
 #include <CollisionAlgorithm/BaseProximity.h>
 #include <CollisionAlgorithm/config.h>
+#include <CollisionAlgorithm/toolbox/DistanceDerivatives.h>
 
 #include <cstddef>
 
@@ -78,6 +79,15 @@ public:
 
     void buildJacobianConstraint(core::MultiMatrixDerivId cId, const sofa::type::vector<sofa::type::Vec3>& dir,
                                  double fact, Index constraintId) const override {
+        // Derivatives of a distance (toolbox/DistanceDerivatives.h): the rows go to the sink, not to the constraint matrix
+        if (JacobianSink* sink = JacobianSink::current()) {
+            for (Index j = 0; j < static_cast<Index>(dir.size()); j++) {
+                const Deriv1 row = forceToDeriv(dir[j] * fact);
+                sinkRow(*sink, static_cast<unsigned>(constraintId + j), row);
+            }
+            return;
+        }
+
         DataMatrixDeriv& c1_d = *cId[m_geometry->getState()].write();
         MatrixDeriv& c1 = *c1_d.beginEdit();
 
@@ -92,6 +102,14 @@ public:
     /// Same with directions given as Derivs of the state (force and torque on a rigid frame)
     void buildDerivJacobianConstraint(core::MultiMatrixDerivId cId, const sofa::type::vector<Deriv1>& dir, double fact,
                                       Index constraintId) const {
+        if (JacobianSink* sink = JacobianSink::current()) {
+            for (Index j = 0; j < static_cast<Index>(dir.size()); j++) {
+                const Deriv1 row = dir[j] * fact;
+                sinkRow(*sink, static_cast<unsigned>(constraintId + j), row);
+            }
+            return;
+        }
+
         DataMatrixDeriv& c1_d = *cId[m_geometry->getState()].write();
         MatrixDeriv& c1 = *c1_d.beginEdit();
 
@@ -131,6 +149,12 @@ public:
     }
 
 protected:
+    void sinkRow(JacobianSink& sink, unsigned row, const Deriv1& value) const {
+        double values[6] = {0, 0, 0, 0, 0, 0};
+        for (unsigned i = 0; i < static_cast<unsigned>(Deriv1::total_size) && i < 6; i++) values[i] = value[i];
+        sink.add(row, m_geometry->getState(), m_pid, values, static_cast<unsigned>(Deriv1::total_size));
+    }
+
     /// A force on the point as a Deriv of the state (no torque: the point is the centre of the frame)
     static Deriv1 forceToDeriv(const sofa::type::Vec3& f) {
         return forceToDerivImpl(f, static_cast<Deriv1*>(nullptr));
