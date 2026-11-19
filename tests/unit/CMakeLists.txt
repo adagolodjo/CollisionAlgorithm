@@ -16,6 +16,8 @@ set(UNIT_TEST_SOURCES
     ProximityKeyTest.cpp
     DistanceDerivativesTest.cpp
     TimeOfImpactTest.cpp
+    ProjectiveIterationsTest.cpp
+    TimeOfImpactOperationTest.cpp
 )
 
 foreach(test_file ${UNIT_TEST_SOURCES})

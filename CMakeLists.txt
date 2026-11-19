@@ -53,6 +53,7 @@ set(HEADER_FILES
     "${COLLISIONALGORITHM_SRC}/operations/FindClosestProximity.h"
     "${COLLISIONALGORITHM_SRC}/operations/NeedleOperations.h"
     "${COLLISIONALGORITHM_SRC}/operations/Project.h"
+    "${COLLISIONALGORITHM_SRC}/operations/TimeOfImpact.h"
 
     "${COLLISIONALGORITHM_SRC}/proximity/EdgeProximity.h"
     "${COLLISIONALGORITHM_SRC}/proximity/FixedProximity.h"
@@ -106,6 +107,7 @@ set(SOURCE_FILES
     "${COLLISIONALGORITHM_SRC}/operations/FindClosestProximity.cpp"
     "${COLLISIONALGORITHM_SRC}/operations/NeedleOperations.cpp"
     "${COLLISIONALGORITHM_SRC}/operations/Project.cpp"
+    "${COLLISIONALGORITHM_SRC}/operations/TimeOfImpact.cpp"
 
     "${COLLISIONALGORITHM_SRC}/toolbox/EdgeToolBox.cpp"
     "${COLLISIONALGORITHM_SRC}/toolbox/HermiteEdgeToolBox.cpp"
