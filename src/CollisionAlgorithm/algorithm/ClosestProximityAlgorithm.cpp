@@ -3,6 +3,7 @@
 #include <CollisionAlgorithm/operations/CreateCenterProximity.h>
 #include <CollisionAlgorithm/operations/FindClosestProximity.h>
 #include <CollisionAlgorithm/operations/Project.h>
+#include <CollisionAlgorithm/operations/TimeOfImpact.h>
 #include <CollisionAlgorithm/proximity/EdgeProximity.h>
 #include <CollisionAlgorithm/proximity/HermiteEdgeProximity.h>
 #include <sofa/core/ObjectFactory.h>
@@ -32,6 +33,13 @@ ClosestProximityAlgorithm::ClosestProximityAlgorithm()
       d_distance(initData(&d_distance, std::numeric_limits<SReal>::max(), "distance",
                           "Farthest distance between the two proximities of a pair.")),
       d_drawCollision(initData(&d_drawCollision, false, "drawcollision", "Draw the pairs.")),
+      d_ccd(initData(&d_ccd, false, "ccd",
+                     "Swept test of the edges/points of 'from' against 'dest' over the last step (report only).")),
+      d_ccdMinDistance(initData(&d_ccdMinDistance, 0.0, "ccdMinDistance", "Separation that counts as a touch (with ccd).")),
+      d_ccdTolerance(initData(&d_ccdTolerance, 0.1, "ccdTolerance", "Relative tolerance of the swept test (with ccd).")),
+      d_numSweptImpacts(initData(&d_numSweptImpacts, 0, "numSweptImpacts", "Elements that touched 'dest' during the last step (with ccd).")),
+      d_sweptImpactTime(initData(&d_sweptImpactTime, -1.0, "sweptImpactTime", "Latest contact time in the last step, -1 if none (with ccd).")),
+      d_numSweptCandidates(initData(&d_numSweptCandidates, 0, "numSweptCandidates", "Surface elements tested by the swept tests (with ccd).")),
       d_mergeDuplicates(initData(&d_mergeDuplicates, false, "mergeDuplicates",
                                  "Keep only the closest of the pairs that have the same point on both geometries (see the tolerances).")),
       d_mergeToleranceFrom(initData(&d_mergeToleranceFrom, 0.1, "mergeToleranceFrom",
@@ -46,6 +54,9 @@ ClosestProximityAlgorithm::ClosestProximityAlgorithm()
                                  "Pairs found again on the same rod element and the same surface element (with matchPairs).")),
       d_numMatchedCoarse(initData(&d_numMatchedCoarse, 0, "numMatchedCoarse",
                                   "Pairs found again on the same rod element but another surface element (with matchPairs).")) {
+    d_numSweptImpacts.setReadOnly(true);
+    d_sweptImpactTime.setReadOnly(true);
+    d_numSweptCandidates.setReadOnly(true);
     d_numMerged.setReadOnly(true);
     d_numPairs.setReadOnly(true);
     d_numMatchedExact.setReadOnly(true);
@@ -61,7 +72,59 @@ double ClosestProximityAlgorithm::getMaxDistance() const {
     return maxDistance;
 }
 
+void ClosestProximityAlgorithm::detectSweptImpacts() {
+    d_numSweptImpacts.setValue(0);
+    d_sweptImpactTime.setValue(-1.0);
+    d_numSweptCandidates.setValue(0);
+    if (!d_ccd.getValue() || l_from == nullptr || l_dest == nullptr) {
+        m_previousPositions.clear();
+        return;
+    }
+    int impacts = 0;
+    unsigned candidates = 0;
+    double latest = -1.0;
+    std::map<const BaseElement*, std::vector<type::Vec3>> now;
+    for (auto it = l_from->begin(); !it->end(); it++) {
+        const BaseElement::SPtr element = it->element();
+        if (element == nullptr) continue;
+        std::vector<type::Vec3> pos;
+        const auto hermite = std::dynamic_pointer_cast<HermiteEdgeElement>(element);
+        if (hermite) {
+            for (int k = 0; k <= kHermiteSamples; k++)
+                pos.push_back(HermiteEdgeProximity::create(hermite, double(k) / kHermiteSamples)->getPosition());
+        } else if (auto edge = std::dynamic_pointer_cast<EdgeElement>(element)) {
+            pos = {edge->getP0()->getPosition(), edge->getP1()->getPosition()};
+        } else if (auto point = std::dynamic_pointer_cast<PointElement>(element)) {
+            pos = {point->getP0()->getPosition()};
+        }
+        if (pos.empty()) continue;
+        now[element.get()] = pos;
+        const auto previous = m_previousPositions.find(element.get());
+        if (previous == m_previousPositions.end() || previous->second.size() != pos.size()) continue;  // no history yet
+        std::vector<type::Vec3> back(pos.size());
+        double moved = 0;
+        for (unsigned k = 0; k < pos.size(); k++) {
+            back[k] = previous->second[k] - pos[k];
+            moved = std::max(moved, back[k].norm());
+        }
+        if (moved == 0.0) continue;
+        const auto r = hermite ? Operations::TimeOfImpact::findFirstImpactPolyline(pos, back, l_dest.get(),
+                                                                                   d_ccdMinDistance.getValue(), d_ccdTolerance.getValue())
+                               : Operations::TimeOfImpact::findFirstImpact(element, back, l_dest.get(),
+                                                                           d_ccdMinDistance.getValue(), d_ccdTolerance.getValue());
+        candidates += r.candidates;
+        if (!r.hit) continue;
+        impacts++;
+        latest = std::max(latest, 1.0 - r.t);  // reversed time: the earliest in reverse is the latest in forward time
+    }
+    m_previousPositions = std::move(now);
+    d_numSweptImpacts.setValue(impacts);
+    d_sweptImpactTime.setValue(latest);
+    d_numSweptCandidates.setValue(static_cast<int>(candidates));
+}
+
 void ClosestProximityAlgorithm::doDetection() {
+    detectSweptImpacts();
     detect();
     if (d_mergeDuplicates.getValue()) mergeDuplicatePairs();
     if (!d_matchPairs.getValue()) return;

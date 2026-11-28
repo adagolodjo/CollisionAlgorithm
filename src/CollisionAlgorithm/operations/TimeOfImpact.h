@@ -66,3 +66,17 @@ SOFA_COLLISIONALGORITHM_API FirstImpact findFirstImpact(const BaseElement::SPtr&
                                                         double relativeTolerance = 0.1);
 
 }  // namespace sofa::collisionalgorithm::Operations::TimeOfImpact
+
+namespace sofa::collisionalgorithm::Operations::TimeOfImpact {
+
+/**
+ * Same as findFirstImpact for a polyline given by explicit points (a Hermite curve sampled at the start of the step,
+ * each sample with its displacement) against the TRIANGLES of a static surface. See toolbox::ccd::polylineTriangle for
+ * what the sampling does and does not cover.
+ */
+SOFA_COLLISIONALGORITHM_API FirstImpact findFirstImpactPolyline(const std::vector<type::Vec3>& points,
+                                                                const std::vector<type::Vec3>& displacements,
+                                                                BaseGeometry* surface, double minDistance = 0.0,
+                                                                double relativeTolerance = 0.1);
+
+}  // namespace sofa::collisionalgorithm::Operations::TimeOfImpact

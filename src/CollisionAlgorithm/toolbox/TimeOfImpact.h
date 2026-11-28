@@ -20,6 +20,7 @@
 #include <limits>
 
 #include <sofa/type/Vec.h>
+#include <vector>
 
 namespace sofa::collisionalgorithm::toolbox::ccd {
 
@@ -181,6 +182,47 @@ inline TimeOfImpactResult edgeTriangle(const std::array<Vec3, 2>& edge, const st
                                        tri[1] + dtri[1] * t, tri[2] + dtri[2] * t);
     };
     return advance(dist, ve + vt, minDistance, relativeTolerance, maxIterations);
+}
+
+/// Time of impact of two edges (both may move: deformable tissue, edge against edge).
+inline TimeOfImpactResult edgeEdge(const std::array<Vec3, 2>& e1, const std::array<Vec3, 2>& d1,
+                                   const std::array<Vec3, 2>& e2, const std::array<Vec3, 2>& d2,
+                                   double minDistance = 0.0, double relativeTolerance = 0.1,
+                                   int maxIterations = 1000) {
+    double v1 = 0, v2 = 0;
+    for (const auto& d : d1) v1 = std::max(v1, d.norm());
+    for (const auto& d : d2) v2 = std::max(v2, d.norm());
+    auto dist = [&](double t) {
+        return segmentSegmentDistance(e1[0] + d1[0] * t, e1[1] + d1[1] * t, e2[0] + d2[0] * t, e2[1] + d2[1] * t);
+    };
+    return advance(dist, v1 + v2, minDistance, relativeTolerance, maxIterations);
+}
+
+/**
+ * Time of impact of a polyline (points joined by segments, each point on a straight line) and a triangle.
+ * A Hermite curve is handled by sampling: the samples at the start and at the end of the step give the points and their
+ * displacements. It is then conservative for the polyline only: the bulge of the curve between two samples, and the
+ * curved path of a sample, are not covered.
+ */
+inline TimeOfImpactResult polylineTriangle(const std::vector<Vec3>& points, const std::vector<Vec3>& displacements,
+                                           const std::array<Vec3, 3>& tri, const std::array<Vec3, 3>& dtri,
+                                           double minDistance = 0.0, double relativeTolerance = 0.1,
+                                           int maxIterations = 1000) {
+    TimeOfImpactResult none;
+    if (points.size() != displacements.size() || points.empty()) return none;
+    double vp = 0, vt = 0;
+    for (const auto& d : displacements) vp = std::max(vp, d.norm());
+    for (const auto& d : dtri) vt = std::max(vt, d.norm());
+    auto dist = [&](double t) {
+        const Vec3 a = tri[0] + dtri[0] * t, b = tri[1] + dtri[1] * t, c = tri[2] + dtri[2] * t;
+        if (points.size() == 1) return pointTriangleDistance(points[0] + displacements[0] * t, a, b, c);
+        double d = std::numeric_limits<double>::max();
+        for (size_t i = 0; i + 1 < points.size(); i++)
+            d = std::min(d, segmentTriangleDistance(points[i] + displacements[i] * t,
+                                                    points[i + 1] + displacements[i + 1] * t, a, b, c));
+        return d;
+    };
+    return advance(dist, vp + vt, minDistance, relativeTolerance, maxIterations);
 }
 
 }  // namespace sofa::collisionalgorithm::toolbox::ccd

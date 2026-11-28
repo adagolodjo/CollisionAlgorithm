@@ -172,3 +172,119 @@ TEST_F(TimeOfImpactBroadPhaseTest, SweptBoxesGiveTheSameFirstImpactAsExhaustiveS
         sofa::simulation::node::unload(root);
     }
 }
+
+// The swept test inside ClosestProximityAlgorithm (option ccd).
+#include <CollisionAlgorithm/algorithm/ClosestProximityAlgorithm.h>
+
+class SweptDetectionTest : public BaseSimulationTest {
+public:
+    Node::SPtr root;
+    ClosestProximityAlgorithm* algorithm = nullptr;
+
+    void doSetUp() override {
+        loadPlugins({"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic", "CollisionAlgorithm"});
+    }
+    void doTearDown() override { if (root) sofa::simulation::node::unload(root); }
+
+    void load(const std::string& rod, bool ccd, bool broadPhase) {
+        std::stringstream s;
+        s << "<Node name='root'><Node name='rod'>"
+          << "<EdgeSetTopologyContainer name='topology' position='" << rod << "' edges='0 1  1 2'/>"
+          << "<MechanicalObject name='state' template='Vec3d' position='" << rod << "'/>"
+          << "<EdgeGeometry name='geometry' mstate='@state' topology='@topology'/></Node>"
+          << "<Node name='surface'><TriangleSetTopologyContainer name='topology' "
+             "position='0 0 0  10 0 0  0 10 0  10 10 0' triangles='0 1 2  1 3 2'/>"
+          << "<MechanicalObject name='state' template='Vec3d' position='0 0 0  10 0 0  0 10 0  10 10 0'/>"
+          << "<TriangleGeometry name='geometry' mstate='@state' topology='@topology'/>"
+          << (broadPhase ? "<AABBBroadPhase name='broadPhase' geometry='@geometry' isStatic='true' nbox='4 4 2'/>" : "")
+          << "</Node><ClosestProximityAlgorithm name='algorithm' from='@rod/geometry' dest='@surface/geometry' "
+             "projective='false' ccd='" << (ccd ? "true" : "false") << "'/></Node>";
+        root = SceneLoaderXML::loadFromMemory("scene", s.str().c_str());
+        ASSERT_NE(root, nullptr);
+        root->init(sofa::core::execparams::defaultInstance());
+        algorithm = dynamic_cast<ClosestProximityAlgorithm*>(root->getObject("algorithm"));
+        ASSERT_NE(algorithm, nullptr);
+    }
+    void move(const std::string& rod) {
+        ASSERT_TRUE(root->getChild("rod")->getObject("state")->findData("position")->read(rod));
+    }
+};
+
+TEST_F(SweptDetectionTest, ReportsTheRodThatWentThroughTheSurface) {
+    for (bool bp : {false, true}) {
+        load("2 2 1  4 2 1  6 2 1", true, bp);
+        algorithm->doDetection();  // first detection: no history
+        EXPECT_EQ(algorithm->d_numSweptImpacts.getValue(), 0);
+        move("2 2 -1  4 2 -1  6 2 -1");  // the whole rod crossed the plane z = 0 (2 mm in 1 step, start at 1)
+        algorithm->doDetection();
+        EXPECT_EQ(algorithm->d_numSweptImpacts.getValue(), 2) << "broad phase " << bp;
+        const double t = algorithm->d_sweptImpactTime.getValue();
+        EXPECT_GT(t, 0.0);
+        EXPECT_LE(t, 1.0);
+        EXPECT_NEAR(t, 0.5, 0.06);  // the plane is crossed half-way
+        std::printf("[ info ] broad phase %d: %d impacts, time %.3f, %d candidates\n", bp,
+                    algorithm->d_numSweptImpacts.getValue(), t, algorithm->d_numSweptCandidates.getValue());
+        sofa::simulation::node::unload(root);
+    }
+}
+
+TEST_F(SweptDetectionTest, NoImpactWhenTheRodStaysAboveOrIsNotTested) {
+    load("2 2 1  4 2 1  6 2 1", true, true);
+    algorithm->doDetection();
+    move("2 2 0.5  4 2 0.5  6 2 0.5");  // goes down but stays above
+    algorithm->doDetection();
+    EXPECT_EQ(algorithm->d_numSweptImpacts.getValue(), 0);
+    EXPECT_EQ(algorithm->d_sweptImpactTime.getValue(), -1.0);
+    sofa::simulation::node::unload(root);
+
+    load("2 2 1  4 2 1  6 2 1", false, true);  // option off
+    algorithm->doDetection();
+    move("2 2 -1  4 2 -1  6 2 -1");
+    algorithm->doDetection();
+    EXPECT_EQ(algorithm->d_numSweptImpacts.getValue(), 0);
+}
+
+TEST_F(SweptDetectionTest, HermiteCurvesAreSweptAsPolylines) {
+    auto frames = [](double z) {
+        std::stringstream s;
+        s << "0 0 " << z << " 0 0 0.19866933 0.98006658  8 0 " << z << " 0 0 0.19866933 0.98006658  16 4 " << z
+          << " 0 0 0.47942554 0.87758256";
+        return s.str();
+    };
+    auto scene = [&](bool ccd) {
+        std::stringstream s;
+        s << "<Node name='root'><Node name='rod'>"
+          << "<EdgeSetTopologyContainer name='topology' position='0 0 3  8 0 3  16 4 3' edges='0 1  1 2'/>"
+          << "<MechanicalObject name='state' template='Rigid3d' position='" << frames(3) << "'/>"
+          << "<HermiteEdgeGeometry name='geometry' mstate='@state' topology='@topology'/></Node>"
+          << "<Node name='surface'><TriangleSetTopologyContainer name='topology' position='-10 -10 0  30 -10 0  -10 20 0' "
+             "triangles='0 1 2'/>"
+          << "<MechanicalObject name='state' template='Vec3d' position='-10 -10 0  30 -10 0  -10 20 0'/>"
+          << "<TriangleGeometry name='geometry' mstate='@state' topology='@topology'/>"
+          << "<AABBBroadPhase name='broadPhase' geometry='@geometry' isStatic='true' nbox='4 4 2'/></Node>"
+          << "<ClosestProximityAlgorithm name='algorithm' from='@rod/geometry' dest='@surface/geometry' ccd='"
+          << (ccd ? "true" : "false") << "'/></Node>";
+        return s.str();
+    };
+    for (bool ccd : {true, false}) {
+        root = SceneLoaderXML::loadFromMemory("scene", scene(ccd).c_str());
+        ASSERT_NE(root, nullptr);
+        root->init(sofa::core::execparams::defaultInstance());
+        algorithm = dynamic_cast<ClosestProximityAlgorithm*>(root->getObject("algorithm"));
+        ASSERT_NE(algorithm, nullptr);
+        algorithm->doDetection();
+        move(frames(1));  // still above: no impact
+        algorithm->doDetection();
+        EXPECT_EQ(algorithm->d_numSweptImpacts.getValue(), 0);
+        move(frames(-3));  // goes through the plane
+        algorithm->doDetection();
+        EXPECT_EQ(algorithm->d_numSweptImpacts.getValue(), ccd ? 2 : 0);
+        if (ccd) {
+            EXPECT_GT(algorithm->d_sweptImpactTime.getValue(), 0.0);
+            std::printf("[ info ] Hermite: %d impacts, time %.3f, %d candidates\n", algorithm->d_numSweptImpacts.getValue(),
+                        algorithm->d_sweptImpactTime.getValue(), algorithm->d_numSweptCandidates.getValue());
+        }
+        sofa::simulation::node::unload(root);
+        root.reset();
+    }
+}

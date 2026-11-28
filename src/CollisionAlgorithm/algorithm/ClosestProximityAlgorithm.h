@@ -7,6 +7,10 @@
 #include <CollisionAlgorithm/config.h>
 #include <CollisionAlgorithm/toolbox/ProximityKey.h>
 
+#include <array>
+#include <map>
+#include <vector>
+
 namespace sofa::collisionalgorithm {
 
 /*!
@@ -52,6 +56,17 @@ public:
     Data<int> d_numMatchedExact;  ///< pairs on the same rod element AND the same surface element as in the previous step
     Data<int> d_numMatchedCoarse; ///< pairs on the same rod element only (the contact moved to another surface element)
 
+    /// Swept test (continuous collision detection): are the edges (or points) of `from` that moved since the previous
+    /// detection crossing or touching `dest` along their path?  The path of the last step is swept in reverse, from
+    /// the current positions back to the previous ones, so that the surface is the one of the current step (static).
+    /// It only reports: the pairs are not changed.
+    Data<bool> d_ccd;
+    Data<SReal> d_ccdMinDistance;      ///< separation under which the path is said to touch the surface
+    Data<SReal> d_ccdTolerance;        ///< relative tolerance of the conservative advancement (see toolbox/TimeOfImpact.h)
+    Data<int> d_numSweptImpacts;       ///< elements whose path touched `dest` during the last step
+    Data<SReal> d_sweptImpactTime;     ///< latest contact time in the last step ([0, 1], 0 = previous positions); -1 if none
+    Data<int> d_numSweptCandidates;    ///< surface elements given by the broad phase to the swept tests of the last detection
+
     ClosestProximityAlgorithm();
 
     void doDetection() override;
@@ -69,6 +84,9 @@ public:
 protected:
     void detect();
     void mergeDuplicatePairs();
+    void detectSweptImpacts();
+    std::map<const BaseElement*, std::vector<type::Vec3>> m_previousPositions;  ///< vertices of `from` (samples of a Hermite curve) at the previous detection
+    static constexpr int kHermiteSamples = 8;                                   ///< segments used to sweep a Hermite curve
     PairMatcher m_matcher;
 };
 

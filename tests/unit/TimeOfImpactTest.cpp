@@ -225,3 +225,55 @@ TEST(TimeOfImpactTest, CostOfARodAgainstAMesh) {
                 ms * 1000 / 350000, hits);
     SUCCEED();
 }
+
+TEST(TimeOfImpactTest, EdgeEdgeAnalyticAndRandom) {
+    // two skew edges at distance 1 in z; the upper one falls by 2: contact at t = 0.5
+    const Seg a = {Vec3(-1, 0, 0), Vec3(1, 0, 0)}, b = {Vec3(0, -1, 1), Vec3(0, 1, 1)};
+    const Seg still = {Vec3(0, 0, 0), Vec3(0, 0, 0)}, fall = {Vec3(0, 0, -2), Vec3(0, 0, -2)};
+    const auto r = ccd::edgeEdge(a, still, b, fall, 0.0, 0.05);
+    EXPECT_TRUE(r.hit);
+    EXPECT_LE(r.t, 0.5 + 1e-12);
+    EXPECT_GE(r.t, 0.5 - 0.05 * 0.5 - 1e-12);
+    EXPECT_FALSE(ccd::edgeEdge(a, still, b, {Vec3(0, 0, -0.5), Vec3(0, 0, -0.5)}).hit);
+
+    Rng rng;
+    int hits = 0, tooLate = 0, tooEarly = 0;
+    for (int n = 0; n < 10000; n++) {
+        Seg e1, d1, e2, d2;
+        for (int k = 0; k < 2; k++) {
+            e1[k] = rng.v(-1, 1); d1[k] = rng.v(-1.5, 1.5);
+            e2[k] = rng.v(-1, 1); d2[k] = rng.v(-1.5, 1.5);
+        }
+        const double minD = (n % 2) ? 0.0 : 0.03, tol = 0.1;
+        const auto r2 = ccd::edgeEdge(e1, d1, e2, d2, minD, tol);
+        auto dist = [&](double t) {
+            return ccd::segmentSegmentDistance(e1[0] + d1[0] * t, e1[1] + d1[1] * t, e2[0] + d2[0] * t, e2[1] + d2[1] * t);
+        };
+        double ts = -1;
+        for (int i = 0; i <= 4000 && ts < 0; i++) if (dist(i / 4000.0) <= minD) ts = i / 4000.0;
+        if (ts >= 0 && (!r2.hit || r2.t > ts + 1e-12)) tooLate++;
+        if (r2.hit) {
+            hits++;
+            if (r2.t > 0 && (r2.distanceAtT < minD - 1e-12 || r2.distanceAtT > minD + tol * (dist(0) - minD) + 1e-9)) tooEarly++;
+        }
+    }
+    std::printf("[ info ] edge-edge: %d impacts of 10000, %d late or missed, %d out of the tolerance\n", hits, tooLate, tooEarly);
+    EXPECT_EQ(tooLate, 0);
+    EXPECT_EQ(tooEarly, 0);
+    EXPECT_GT(hits, 500);
+}
+
+TEST(TimeOfImpactTest, PolylineTriangle) {
+    // a polyline of 4 points parallel to the floor, one dip in the middle: only the lowest segment reaches it
+    const std::vector<Vec3> pts = {Vec3(-0.5, -0.5, 1), Vec3(-0.2, -0.5, 1), Vec3(0.2, -0.5, 1), Vec3(0.5, -0.5, 1)};
+    std::vector<Vec3> d = {Vec3(0, 0, -0.5), Vec3(0, 0, -2), Vec3(0, 0, -2), Vec3(0, 0, -0.5)};
+    const auto r = ccd::polylineTriangle(pts, d, kFloor, kStill, 0.0, 0.05);
+    EXPECT_TRUE(r.hit);
+    EXPECT_LE(r.t, 0.5 + 1e-12);
+    // with the same motion applied to the ends only the polyline stays above
+    std::vector<Vec3> slow(4, Vec3(0, 0, -0.5));
+    EXPECT_FALSE(ccd::polylineTriangle(pts, slow, kFloor, kStill).hit);
+    // single point and size mismatch
+    EXPECT_TRUE(ccd::polylineTriangle({Vec3(0, -0.4, 1)}, {Vec3(0, 0, -2)}, kFloor, kStill).hit);
+    EXPECT_FALSE(ccd::polylineTriangle(pts, {Vec3(0, 0, -2)}, kFloor, kStill).hit);
+}

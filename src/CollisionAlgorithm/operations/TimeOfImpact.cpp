@@ -111,6 +111,60 @@ FirstImpact findFirstImpact(const BaseElement::SPtr& moving, const std::vector<t
     return best;
 }
 
+FirstImpact findFirstImpactPolyline(const std::vector<type::Vec3>& points, const std::vector<type::Vec3>& displacements,
+                                    BaseGeometry* surface, double minDistance, double relativeTolerance) {
+    FirstImpact best;
+    if (surface == nullptr || points.empty() || points.size() != displacements.size()) {
+        best.supported = false;
+        return best;
+    }
+    type::Vec3 lo = points[0], hi = points[0];
+    for (unsigned i = 0; i < points.size(); i++)
+        for (const type::Vec3& p : {points[i], type::Vec3(points[i] + displacements[i])})
+            for (int a = 0; a < 3; a++) {
+                lo[a] = std::min(lo[a], p[a]);
+                hi[a] = std::max(hi[a], p[a]);
+            }
+    for (int a = 0; a < 3; a++) {
+        lo[a] -= minDistance;
+        hi[a] += minDistance;
+    }
+    std::set<BaseElement::SPtr> candidates;
+    if (BaseGeometry::BroadPhase* bp = surface->getBroadPhase()) {
+        const type::Vec3i nbox = bp->getNbox();
+        type::Vec3i c0 = bp->getBoxCoord(lo), c1 = bp->getBoxCoord(hi);
+        for (int a = 0; a < 3; a++) {
+            c0[a] = std::max(0, std::min(nbox[a] - 1, c0[a]));
+            c1[a] = std::max(0, std::min(nbox[a] - 1, c1[a]));
+        }
+        for (int i = c0[0]; i <= c1[0]; i++)
+            for (int j = c0[1]; j <= c1[1]; j++)
+                for (int k = c0[2]; k <= c1[2]; k++) {
+                    const auto& cell = bp->getElementSet(i, j, k);
+                    candidates.insert(cell.begin(), cell.end());
+                }
+    } else {
+        for (auto it = surface->begin(); !it->end(); it++) candidates.insert(it->element());
+    }
+    best.candidates = static_cast<unsigned>(candidates.size());
+
+    std::vector<toolbox_vec> pts(points.begin(), points.end()), dps(displacements.begin(), displacements.end());
+    const std::array<toolbox_vec, 3> still = {toolbox_vec(0, 0, 0), toolbox_vec(0, 0, 0), toolbox_vec(0, 0, 0)};
+    for (const BaseElement::SPtr& e : candidates) {
+        auto tri = std::dynamic_pointer_cast<TriangleElement>(e);
+        if (tri == nullptr) continue;
+        const std::array<toolbox_vec, 3> v = {tri->getP0()->getPosition(), tri->getP1()->getPosition(),
+                                              tri->getP2()->getPosition()};
+        const auto r = toolbox::ccd::polylineTriangle(pts, dps, v, still, minDistance, relativeTolerance);
+        if (r.hit && (!best.hit || r.t < best.t)) {
+            best.hit = true;
+            best.t = r.t;
+            best.surface = e;
+        }
+    }
+    return best;
+}
+
 int register_TimeOfImpact_Triangle = Operation::register_func<TriangleElement>(&movingAgainstTriangle);
 
 }  // namespace sofa::collisionalgorithm::Operations::TimeOfImpact
