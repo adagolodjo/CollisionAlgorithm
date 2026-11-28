@@ -14,6 +14,7 @@ find_package(Sofa.GL REQUIRED)
 set(COLLISIONALGORITHM_SRC "src/${PROJECT_NAME}")
 
 set(HEADER_FILES
+    "${COLLISIONALGORITHM_SRC}/config.h.in"
     "${COLLISIONALGORITHM_SRC}/BaseAABBBroadPhase.h"
     "${COLLISIONALGORITHM_SRC}/BaseAlgorithm.h"
     "${COLLISIONALGORITHM_SRC}/BaseElement.h"
