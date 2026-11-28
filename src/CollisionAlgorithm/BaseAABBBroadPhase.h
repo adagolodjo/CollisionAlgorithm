@@ -195,8 +195,10 @@ public:
                         prox->normalize();
                         type::Vec3 D = prox->getPosition() - P;
 
-                        if ((fabs(D[0]) <= m_cellSize[0] * 0.6) && (fabs(D[1]) <= m_cellSize[1] * 0.6) &&
-                            (fabs(D[2]) <= m_cellSize[2] * 0.6)) {
+                        // If the element crosses the cell at a point q, the point of the element closest to the cell
+                        // centre is at most as far as q, hence within half the diagonal of the cell. The former test
+                        // (0.6 cell on each axis) could miss a cell crossed near one of its corners.
+                        if (D.norm() <= 0.5 * m_cellSize.norm()) {
                             addElement(i, j, k, elmt);
                         }
                     }
@@ -246,8 +248,12 @@ public:
         }
     }
 
-    // /// Based on Akenine-Möller, T. (2001). "Fast 3D Triangle-Box Overlap Testing".
-    // /// and      https://gist.github.com/yomotsu/d845f21e2e1eb49f647f
+    /// Registers `elmt` in the cells of its bounding box that it really overlaps, except the cells of its vertices
+    /// (already registered by the caller, see `boxKey`). The vertices of the element are given by pointElements():
+    /// 2 for an edge (segment-box test), 3 for a triangle (triangle-box test), otherwise every cell of the bounding
+    /// box is kept (conservative).
+    /// Before 2026-11-17 this looped on elmt->triangleElements(), which is empty for edges and triangles: no cell
+    /// besides those of the vertices was ever registered by method 1.
     void multipleCells(BaseElement::SPtr elmt, std::set<type::Vec3i>& boxKey) {
         const type::BoundingBox bbox = elmt->getBoundingBox();
         if (!bbox.isValid()) return;
@@ -260,85 +266,92 @@ public:
 
         for (int i = 0; i < 3; i++) {
             cmaxbox[i] = ceil((maxbox[i] - m_Bmin[i]) / m_cellSize[i]);
-            cminbox[i] = floor((minbox[i] - m_Bmin[i]) / m_cellSize[i]);  // second m_Bmax was Bmin => bug ?
+            cminbox[i] = floor((minbox[i] - m_Bmin[i]) / m_cellSize[i]);  // same origin as getBoxCoord(): consistent
             if (cmaxbox[i] <= cminbox[i]) cmaxbox[i] = cminbox[i] + 1;
         }
+
+        std::vector<type::Vec3d> vertices;
+        for (auto it = elmt->pointElements().cbegin(); it != elmt->pointElements().cend(); it++)
+            vertices.push_back((*it)->getP0()->getPosition());
 
         for (int i = cminbox[0]; i < cmaxbox[0]; i++) {
             for (int j = cminbox[1]; j < cmaxbox[1]; j++) {
                 for (int k = cminbox[2]; k < cmaxbox[2]; k++) {
                     type::Vec3i key(i, j, k);
-                    if (std::find(boxKey.begin(), boxKey.end(), key) !=
-                        boxKey
-                            .end())  // no need to process this cell if it has already been registered from the vertices
+                    if (boxKey.find(key) != boxKey.end())  // already registered from the vertices
                         continue;
 
-                    type::Vec3d bMaxCell = m_Bmin;
-                    bMaxCell[0] += (i + 1) * m_cellSize[0];
-                    bMaxCell[1] += (j + 1) * m_cellSize[1];
-                    bMaxCell[2] += (k + 1) * m_cellSize[2];
                     type::Vec3d cellCenter = m_Bmin + m_cellSize * 0.5;
                     cellCenter[0] += i * m_cellSize[0];
                     cellCenter[1] += j * m_cellSize[1];
                     cellCenter[2] += k * m_cellSize[2];
-                    type::Vec3d extents = bMaxCell - cellCenter;
+                    const type::Vec3d extents = m_cellSize * 0.5;
 
-                    for (auto it = elmt->triangleElements().cbegin(); it != elmt->triangleElements().cend(); it++) {
-                        // Axes related to the cell's normals
-                        type::Vec3d e0(1, 0, 0);
-                        type::Vec3d e1(0, 1, 0);
-                        type::Vec3d e2(0, 0, 1);
+                    bool overlap = true;
+                    if (vertices.size() == 3)
+                        overlap = triangleOverlapsCell(vertices[0], vertices[1], vertices[2], cellCenter, extents);
+                    else if (vertices.size() == 2)
+                        overlap = segmentOverlapsCell(vertices[0], vertices[1], cellCenter, extents);
 
-                        type::Vec3d v0 = (*it)->getP0()->getPosition() - cellCenter;
-                        type::Vec3d v1 = (*it)->getP1()->getPosition() - cellCenter;
-                        type::Vec3d v2 = (*it)->getP2()->getPosition() - cellCenter;
-
-                        type::Vec3d f0 = v1 - v0;
-                        type::Vec3d f1 = v2 - v1;
-                        type::Vec3d f2 = v0 - v2;
-                        std::vector<type::Vec3d> f = {f0, f1, f2};
-
-                        // Axes orthogonal to triangle's edges
-                        type::Vec3d a00 = cross(e0, f0);
-                        type::Vec3d a01 = cross(e0, f1);
-                        type::Vec3d a02 = cross(e0, f2);
-                        type::Vec3d a10 = cross(e1, f0);
-                        type::Vec3d a11 = cross(e1, f1);
-                        type::Vec3d a12 = cross(e1, f2);
-                        type::Vec3d a20 = cross(e2, f0);
-                        type::Vec3d a21 = cross(e2, f1);
-                        type::Vec3d a22 = cross(e2, f2);
-                        std::vector<std::vector<type::Vec3d>> a = {{a00, a01, a02}, {a10, a11, a12}, {a20, a21, a22}};
-
-                        // /// 3 tests, for 3 categories of axes /// //
-                        // Test1
-                        bool test_CellNormals = testCellNormals(v0, v1, v2, extents);
-                        if (!test_CellNormals)
-                            continue;  // an axis provides no overlap --> this triangle does not intersect the cell,
-                                       // test another one
-
-                        // Test 2
-                        type::Vec3d triNormal = cross(f1, f0).normalized();
-                        double constant = dot(triNormal, (*it)->getP0()->getPosition());
-                        double r = extents[0] * std::abs(triNormal(0)) + extents[1] * std::abs(triNormal[1]) +
-                                   extents[2] * std::abs(triNormal[2]);
-                        double center2planeDist = dot(triNormal, cellCenter) - constant;
-                        bool test_triangleNormal =
-                            (std::abs(center2planeDist) <= r);  // true in case of an overlap, false otherwise
-                        if (!test_triangleNormal) continue;
-
-                        // Test 3
-                        bool test_CrossProdAxes = testCrossProdAxes(a, extents, f, v0, v1, v2);
-                        if (!test_CrossProdAxes) continue;
-
-                        // We get here iff all tests indicated an overlap between the triangle and the cell (ie: all
-                        // tests returned true)
-                        addElement(i, j, k, elmt);
-                        break;
-                    }
+                    if (overlap) addElement(i, j, k, elmt);
                 }
             }
         }
+    }
+
+    /// Triangle-box overlap (separating axis theorem), based on Akenine-Möller, T. (2001). "Fast 3D Triangle-Box
+    /// Overlap Testing" and https://gist.github.com/yomotsu/d845f21e2e1eb49f647f
+    bool triangleOverlapsCell(const type::Vec3d& p0, const type::Vec3d& p1, const type::Vec3d& p2,
+                              const type::Vec3d& cellCenter, type::Vec3d extents) {
+        // Axes related to the cell's normals
+        type::Vec3d e0(1, 0, 0);
+        type::Vec3d e1(0, 1, 0);
+        type::Vec3d e2(0, 0, 1);
+
+        type::Vec3d v0 = p0 - cellCenter;
+        type::Vec3d v1 = p1 - cellCenter;
+        type::Vec3d v2 = p2 - cellCenter;
+
+        type::Vec3d f0 = v1 - v0;
+        type::Vec3d f1 = v2 - v1;
+        type::Vec3d f2 = v0 - v2;
+        std::vector<type::Vec3d> f = {f0, f1, f2};
+
+        // Test 1: the cell normals
+        if (!testCellNormals(v0, v1, v2, extents)) return false;
+
+        // Test 2: the triangle normal
+        type::Vec3d triNormal = cross(f1, f0);
+        if (triNormal.norm() > 0.0) {
+            triNormal.normalize();
+            double constant = dot(triNormal, p0);
+            double r = extents[0] * std::abs(triNormal[0]) + extents[1] * std::abs(triNormal[1]) +
+                       extents[2] * std::abs(triNormal[2]);
+            double center2planeDist = dot(triNormal, cellCenter) - constant;
+            if (std::abs(center2planeDist) > r) return false;
+        }
+
+        // Test 3: axes orthogonal to the cell normals and to the triangle edges
+        std::vector<std::vector<type::Vec3d>> a = {{cross(e0, f0), cross(e0, f1), cross(e0, f2)},
+                                                   {cross(e1, f0), cross(e1, f1), cross(e1, f2)},
+                                                   {cross(e2, f0), cross(e2, f1), cross(e2, f2)}};
+        return testCrossProdAxes(a, extents, f, v0, v1, v2);
+    }
+
+    /// Segment-box overlap (separating axis theorem, Gottschalk).
+    bool segmentOverlapsCell(const type::Vec3d& a, const type::Vec3d& b, const type::Vec3d& cellCenter,
+                             const type::Vec3d& extents) {
+        const type::Vec3d mid = (a + b) * 0.5 - cellCenter;
+        const type::Vec3d half = (b - a) * 0.5;
+        const type::Vec3d ah(std::abs(half[0]), std::abs(half[1]), std::abs(half[2]));
+
+        for (int i = 0; i < 3; i++)
+            if (std::abs(mid[i]) > extents[i] + ah[i]) return false;
+
+        if (std::abs(mid[1] * half[2] - mid[2] * half[1]) > extents[1] * ah[2] + extents[2] * ah[1]) return false;
+        if (std::abs(mid[0] * half[2] - mid[2] * half[0]) > extents[0] * ah[2] + extents[2] * ah[0]) return false;
+        if (std::abs(mid[0] * half[1] - mid[1] * half[0]) > extents[0] * ah[1] + extents[1] * ah[0]) return false;
+        return true;
     }
 
     bool testCellNormals(type::Vec3d& v0, type::Vec3d& v1, type::Vec3d& v2, type::Vec3d& extents) {
