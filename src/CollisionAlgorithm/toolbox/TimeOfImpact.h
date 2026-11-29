@@ -14,12 +14,12 @@
  * any state. They are header-only and independent of SOFA.
  */
 
+#include <sofa/type/Vec.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
-
-#include <sofa/type/Vec.h>
 #include <vector>
 
 namespace sofa::collisionalgorithm::toolbox::ccd {
@@ -42,8 +42,7 @@ inline Vec3 closestPointOnTriangle(const Vec3& p, const Vec3& a, const Vec3& b, 
     const double vb = d5 * d2 - d1 * d6;
     if (vb <= 0 && d2 >= 0 && d6 <= 0) return a + ac * (d2 / (d2 - d6));
     const double va = d3 * d6 - d5 * d4;
-    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0)
-        return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
     const double denom = 1.0 / (va + vb + vc);
     return a + ab * (vb * denom) + ac * (vc * denom);
 }
@@ -52,8 +51,15 @@ inline double pointTriangleDistance(const Vec3& p, const Vec3& a, const Vec3& b,
     return (p - closestPointOnTriangle(p, a, b, c)).norm();
 }
 
-/// Distance between the segments [p1, q1] and [p2, q2] (Ericson, 5.1.9).
-inline double segmentSegmentDistance(const Vec3& p1, const Vec3& q1, const Vec3& p2, const Vec3& q2) {
+/// Distance between a segment and another primitive, with the parameter of the closest point on the segment
+/// (0: its first end, 1: its second end).
+struct SegmentClosest {
+    double distance = 0;
+    double s = 0;
+};
+
+/// Closest approach of the segments [p1, q1] and [p2, q2] (Ericson, 5.1.9).
+inline SegmentClosest segmentSegmentClosest(const Vec3& p1, const Vec3& q1, const Vec3& p2, const Vec3& q2) {
     const Vec3 d1 = q1 - p1, d2 = q2 - p2, r = p1 - p2;
     const double a = d1 * d1, e = d2 * d2, f = d2 * r;
     const double eps = 1e-18;
@@ -81,11 +87,17 @@ inline double segmentSegmentDistance(const Vec3& p1, const Vec3& q1, const Vec3&
             }
         }
     }
-    return ((p1 + d1 * s) - (p2 + d2 * t)).norm();
+    return {((p1 + d1 * s) - (p2 + d2 * t)).norm(), s};
 }
 
-/// Distance between the segment [p, q] and the triangle (a, b, c): 0 when they cross.
-inline double segmentTriangleDistance(const Vec3& p, const Vec3& q, const Vec3& a, const Vec3& b, const Vec3& c) {
+inline double segmentSegmentDistance(const Vec3& p1, const Vec3& q1, const Vec3& p2, const Vec3& q2) {
+    return segmentSegmentClosest(p1, q1, p2, q2).distance;
+}
+
+/// Closest approach of the segment [p, q] and the triangle (a, b, c): distance 0 when they cross. When several
+/// points of the segment are equally close (a segment parallel to the triangle), the first end is preferred.
+inline SegmentClosest segmentTriangleClosest(const Vec3& p, const Vec3& q, const Vec3& a, const Vec3& b,
+                                             const Vec3& c) {
     // crossing: the ends are on both sides of the plane and the crossing point is inside the triangle
     const Vec3 n = (b - a).cross(c - a);
     const double dp = n * (p - a), dq = n * (q - a);
@@ -93,19 +105,27 @@ inline double segmentTriangleDistance(const Vec3& p, const Vec3& q, const Vec3& 
         const double den = dp - dq;
         if (std::abs(den) > 0) {
             const Vec3 x = p + (q - p) * (dp / den);
-            if ((x - closestPointOnTriangle(x, a, b, c)).norm() <= 1e-14 * (1.0 + x.norm())) return 0.0;
+            if ((x - closestPointOnTriangle(x, a, b, c)).norm() <= 1e-14 * (1.0 + x.norm())) return {0.0, dp / den};
         }
     }
-    double d = std::min(pointTriangleDistance(p, a, b, c), pointTriangleDistance(q, a, b, c));
-    d = std::min(d, segmentSegmentDistance(p, q, a, b));
-    d = std::min(d, segmentSegmentDistance(p, q, b, c));
-    d = std::min(d, segmentSegmentDistance(p, q, c, a));
-    return d;
+    SegmentClosest best{pointTriangleDistance(p, a, b, c), 0.0};
+    auto keepIfCloser = [&best](const SegmentClosest& other) {
+        if (other.distance < best.distance) best = other;
+    };
+    keepIfCloser({pointTriangleDistance(q, a, b, c), 1.0});
+    keepIfCloser(segmentSegmentClosest(p, q, a, b));
+    keepIfCloser(segmentSegmentClosest(p, q, b, c));
+    keepIfCloser(segmentSegmentClosest(p, q, c, a));
+    return best;
+}
+
+inline double segmentTriangleDistance(const Vec3& p, const Vec3& q, const Vec3& a, const Vec3& b, const Vec3& c) {
+    return segmentTriangleClosest(p, q, a, b, c).distance;
 }
 
 struct TimeOfImpactResult {
-    bool hit = false;        ///< the distance reaches minDistance during the step
-    double t = 1.0;          ///< time of impact in [0, 1] (conservative); 1 when there is no hit
+    bool hit = false;  ///< the distance reaches minDistance during the step
+    double t = 1.0;    ///< time of impact in [0, 1] (conservative); 1 when there is no hit
     int iterations = 0;
     double distanceAtT = 0;  ///< distance at the returned time
 };
@@ -187,8 +207,7 @@ inline TimeOfImpactResult edgeTriangle(const std::array<Vec3, 2>& edge, const st
 /// Time of impact of two edges (both may move: deformable tissue, edge against edge).
 inline TimeOfImpactResult edgeEdge(const std::array<Vec3, 2>& e1, const std::array<Vec3, 2>& d1,
                                    const std::array<Vec3, 2>& e2, const std::array<Vec3, 2>& d2,
-                                   double minDistance = 0.0, double relativeTolerance = 0.1,
-                                   int maxIterations = 1000) {
+                                   double minDistance = 0.0, double relativeTolerance = 0.1, int maxIterations = 1000) {
     double v1 = 0, v2 = 0;
     for (const auto& d : d1) v1 = std::max(v1, d.norm());
     for (const auto& d : d2) v2 = std::max(v2, d.norm());
@@ -198,11 +217,36 @@ inline TimeOfImpactResult edgeEdge(const std::array<Vec3, 2>& e1, const std::arr
     return advance(dist, v1 + v2, minDistance, relativeTolerance, maxIterations);
 }
 
+/// Closest approach of a polyline and a triangle: the closest segment and the parameter on it.
+struct PolylineClosest {
+    double distance = std::numeric_limits<double>::max();
+    size_t segment = 0;  ///< index of the first point of the closest segment
+    double s = 0;        ///< parameter on that segment (0 for a polyline of a single point)
+};
+
+/// Closest approach of the polyline and the triangle at time `t` of their motions (see polylineTriangle).
+inline PolylineClosest polylineTriangleClosest(const std::vector<Vec3>& points, const std::vector<Vec3>& displacements,
+                                               const std::array<Vec3, 3>& tri, const std::array<Vec3, 3>& dtri,
+                                               double t) {
+    const Vec3 a = tri[0] + dtri[0] * t, b = tri[1] + dtri[1] * t, c = tri[2] + dtri[2] * t;
+    PolylineClosest best;
+    if (points.size() == 1) {
+        best.distance = pointTriangleDistance(points[0] + displacements[0] * t, a, b, c);
+        return best;
+    }
+    for (size_t i = 0; i + 1 < points.size(); i++) {
+        const SegmentClosest r =
+            segmentTriangleClosest(points[i] + displacements[i] * t, points[i + 1] + displacements[i + 1] * t, a, b, c);
+        if (r.distance < best.distance) best = {r.distance, i, r.s};
+    }
+    return best;
+}
+
 /**
- * Time of impact of a polyline (points joined by segments, each point on a straight line) and a triangle.
- * A Hermite curve is handled by sampling: the samples at the start and at the end of the step give the points and their
- * displacements. It is then conservative for the polyline only: the bulge of the curve between two samples, and the
- * curved path of a sample, are not covered.
+ * Time of impact of a polyline (points joined by segments, each point on a straight line) and a triangle. A single
+ * point and a single segment are the polylines of one and two points. A Hermite curve is handled by sampling: the
+ * samples at the start and at the end of the step give the points and their displacements. It is then conservative for
+ * the polyline only: the bulge of the curve between two samples, and the curved path of a sample, are not covered.
  */
 inline TimeOfImpactResult polylineTriangle(const std::vector<Vec3>& points, const std::vector<Vec3>& displacements,
                                            const std::array<Vec3, 3>& tri, const std::array<Vec3, 3>& dtri,
@@ -213,15 +257,7 @@ inline TimeOfImpactResult polylineTriangle(const std::vector<Vec3>& points, cons
     double vp = 0, vt = 0;
     for (const auto& d : displacements) vp = std::max(vp, d.norm());
     for (const auto& d : dtri) vt = std::max(vt, d.norm());
-    auto dist = [&](double t) {
-        const Vec3 a = tri[0] + dtri[0] * t, b = tri[1] + dtri[1] * t, c = tri[2] + dtri[2] * t;
-        if (points.size() == 1) return pointTriangleDistance(points[0] + displacements[0] * t, a, b, c);
-        double d = std::numeric_limits<double>::max();
-        for (size_t i = 0; i + 1 < points.size(); i++)
-            d = std::min(d, segmentTriangleDistance(points[i] + displacements[i] * t,
-                                                    points[i + 1] + displacements[i + 1] * t, a, b, c));
-        return d;
-    };
+    auto dist = [&](double t) { return polylineTriangleClosest(points, displacements, tri, dtri, t).distance; };
     return advance(dist, vp + vt, minDistance, relativeTolerance, maxIterations);
 }
 

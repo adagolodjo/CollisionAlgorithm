@@ -48,16 +48,16 @@ typedef Operation::FUNC FUNC;
 
 struct FirstImpact {
     bool hit = false;
-    double t = 1.0;                ///< earliest conservative time of impact over the candidates
-    BaseElement::SPtr surface;     ///< the surface element of that impact
-    unsigned candidates = 0;       ///< number of surface elements given by the broad phase (cost indicator)
+    double t = 1.0;             ///< earliest conservative time of impact over the candidates
+    BaseElement::SPtr surface;  ///< the surface element the closest to the moving element at that time
+    unsigned candidates = 0;    ///< surface elements whose box the motion can reach, hence tested (cost indicator)
     bool supported = true;
 };
 
 /**
  * Earliest impact of a moving element (point or edge, vertex displacements given) against a STATIC surface geometry.
- * Candidates come from the broad phase of the surface (cells that overlap the box swept by the element over the step,
- * inflated by minDistance); without a broad phase all the elements are candidates. For a deforming surface, call
+ * Candidates are the surface elements whose bounding box overlaps the box swept by the element over the step, inflated
+ * by minDistance; the broad phase of the surface, if any, limits the elements looked at. For a deforming surface, call
  * the operation directly with the displacements of its vertices.
  */
 SOFA_COLLISIONALGORITHM_API FirstImpact findFirstImpact(const BaseElement::SPtr& moving,
@@ -65,14 +65,10 @@ SOFA_COLLISIONALGORITHM_API FirstImpact findFirstImpact(const BaseElement::SPtr&
                                                         BaseGeometry* surface, double minDistance = 0.0,
                                                         double relativeTolerance = 0.1);
 
-}  // namespace sofa::collisionalgorithm::Operations::TimeOfImpact
-
-namespace sofa::collisionalgorithm::Operations::TimeOfImpact {
-
 /**
- * Same as findFirstImpact for a polyline given by explicit points (a Hermite curve sampled at the start of the step,
- * each sample with its displacement) against the TRIANGLES of a static surface. See toolbox::ccd::polylineTriangle for
- * what the sampling does and does not cover.
+ * Same as findFirstImpact for a polyline given by explicit points, each with its displacement (a point, an edge, or a
+ * Hermite curve sampled at the start of the step) against the TRIANGLES of a static surface. See
+ * toolbox::ccd::polylineTriangle for what the sampling does and does not cover.
  */
 SOFA_COLLISIONALGORITHM_API FirstImpact findFirstImpactPolyline(const std::vector<type::Vec3>& points,
                                                                 const std::vector<type::Vec3>& displacements,

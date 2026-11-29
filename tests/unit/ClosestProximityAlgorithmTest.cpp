@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 #include <sofa/core/ExecParams.h>
 #include <sofa/simulation/Node.h>
+#include <sofa/simulation/Simulation.h>
 #include <sofa/simulation/common/SceneLoaderXML.h>
 #include <sofa/testing/BaseSimulationTest.h>
 
@@ -207,4 +208,228 @@ TEST_F(ClosestProximityAlgorithmTest, ProjectiveMatchesAnExhaustiveSearch) {
         sofa::simulation::node::unload(root);
         root.reset();
     }
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// ccdContacts: pairs added for the motion that is about to happen. The unit tests give the predicted positions as the
+// rest positions; the last tests run a FreeMotionAnimationLoop, where they are the free positions.
+
+class CcdContactsTest : public ClosestProximityAlgorithmTest {
+public:
+    static constexpr const char* kFloor =
+        "<Node name='surface'>"
+        "<TriangleSetTopologyContainer name='topology' position='0 0 0  10 0 0  0 10 0  10 10 0' "
+        "triangles='0 1 2  1 3 2'/>"
+        "<MechanicalObject name='state' template='Vec3d' position='0 0 0  10 0 0  0 10 0  10 10 0'/>"
+        "<TriangleGeometry name='geometry' mstate='@state' topology='@topology'/>"
+        "<AABBBroadPhase name='broadPhase' geometry='@geometry' isStatic='true' nbox='4 4 2'/>"
+        "</Node>";
+
+    // a polyline `rod` going to `predicted` over the step
+    ClosestProximityAlgorithm* loadRod(const std::string& rod, const std::string& predicted, const std::string& edges,
+                                       const std::string& options, const std::string& surface = kFloor,
+                                       const std::string& geometry = "EdgeGeometry", const std::string& filter = "") {
+        std::stringstream s;
+        s << "<Node name='root'><Node name='rod'>"
+          << "<EdgeSetTopologyContainer name='topology' position='" << rod << "' edges='" << edges << "'/>"
+          << "<MechanicalObject name='state' template='Vec3d' position='" << rod << "' rest_position='" << predicted
+          << "'/>"
+          << "<" << geometry << " name='geometry' mstate='@state' topology='@topology'/></Node>" << surface
+          << "<ClosestProximityAlgorithm name='algorithm' from='@rod/geometry' dest='@surface/geometry' " << options
+          << "/>" << filter << "</Node>";
+        root = SceneLoaderXML::loadFromMemory("testscene", s.str().c_str());
+        if (!root) return nullptr;
+        root->init(sofa::core::execparams::defaultInstance());
+        return dynamic_cast<ClosestProximityAlgorithm*>(root->getObject("algorithm"));
+    }
+
+    static void predict(ClosestProximityAlgorithm* algorithm) {
+        algorithm->doDetection();
+        algorithm->addCcdContacts(sofa::core::vec_id::write_access::restPosition);
+    }
+
+    // the x coordinates of the points of the pairs on `from`, sorted
+    static std::vector<double> sortedX(const ClosestProximityAlgorithm* algorithm) {
+        std::vector<double> x;
+        for (const auto& pair : algorithm->d_output.getValue()) x.push_back(pair.first->getPosition()[0]);
+        std::sort(x.begin(), x.end());
+        return x;
+    }
+};
+
+TEST_F(CcdContactsTest, ARodThatWouldCrossGetsAPairAtEveryNodeOnce) {
+    // two edges, flat, 20 above the floor, predicted 20 below: farther than 'distance' now
+    auto* algorithm = loadRod("1 5 20  5 5 20  9 5 20", "1 5 -20  5 5 -20  9 5 -20", "0 1  1 2",
+                              "distance='3' ccdContactDistance='2'");
+    ASSERT_NE(algorithm, nullptr);
+    algorithm->doDetection();
+    EXPECT_EQ(algorithm->d_output.getValue().size(), 0u);
+
+    algorithm->addCcdContacts(sofa::core::vec_id::write_access::restPosition);
+    EXPECT_EQ(algorithm->d_numCcdContacts.getValue(), 3);  // the shared node is not repeated
+    const auto x = sortedX(algorithm);
+    ASSERT_EQ(x.size(), 3u);
+    EXPECT_NEAR(x[0], 1.0, 1e-6);
+    EXPECT_NEAR(x[1], 5.0, 1e-6);
+    EXPECT_NEAR(x[2], 9.0, 1e-6);
+    for (const auto& pair : algorithm->d_output.getValue()) {
+        EXPECT_NEAR(pair.first->getPosition()[2], 20.0, 1e-9);  // a proximity of the rod, at its current position
+        EXPECT_NEAR(pair.second->getPosition()[2], 0.0, 1e-9);
+        EXPECT_NEAR(pair.second->getPosition()[0], pair.first->getPosition()[0], 1e-6);  // below it
+    }
+}
+
+TEST_F(CcdContactsTest, OnlyTheEndThatArrivesGetsAPair) {
+    // tilted edge going down by 11: the first end ends at -1, the second stays at 3
+    auto* algorithm = loadRod("2 2 10  6 2 14", "2 2 -1  6 2 3", "0 1", "distance='3' ccdContactDistance='0.5'");
+    ASSERT_NE(algorithm, nullptr);
+    predict(algorithm);
+    const auto x = sortedX(algorithm);
+    ASSERT_EQ(x.size(), 1u);
+    EXPECT_NEAR(x[0], 2.0, 1e-6);
+}
+
+TEST_F(CcdContactsTest, TheFirstContactCanBeInsideTheEdge) {
+    // a roof (ridge at x = 5, z = 2) and a flat edge falling on it: the ridge meets the middle of the edge first, then
+    // each end meets a slope
+    const std::string roof =
+        "<Node name='surface'><TriangleSetTopologyContainer name='topology' "
+        "position='0 0 0  5 0 2  10 0 0  0 10 0  5 10 2  10 10 0' triangles='0 1 4  0 4 3  1 2 5  1 5 4'/>"
+        "<MechanicalObject name='state' template='Vec3d' "
+        "position='0 0 0  5 0 2  10 0 0  0 10 0  5 10 2  10 10 0'/>"
+        "<TriangleGeometry name='geometry' mstate='@state' topology='@topology'/></Node>";
+    auto* algorithm = loadRod("1 5 6  9 5 6", "1 5 -4  9 5 -4", "0 1",
+                              "distance='1' ccdContactDistance='0.1' ccdTolerance='0.01'", roof);
+    ASSERT_NE(algorithm, nullptr);
+    predict(algorithm);
+    const auto x = sortedX(algorithm);
+    ASSERT_EQ(x.size(), 3u);
+    EXPECT_NEAR(x[0], 1.0, 1e-6);
+    EXPECT_NEAR(x[1], 5.0, 0.1);  // the point of the edge over the ridge
+    EXPECT_NEAR(x[2], 9.0, 1e-6);
+    for (const auto& pair : algorithm->d_output.getValue())
+        if (std::abs(pair.first->getPosition()[0] - 5.0) < 0.5) EXPECT_NEAR(pair.second->getPosition()[2], 2.0, 0.1);
+}
+
+TEST_F(CcdContactsTest, NoPairWhenTheMotionStaysFartherThanTheContactDistance) {
+    auto* algorithm = loadRod("1 5 20  5 5 20", "1 5 3  5 5 3", "0 1", "distance='1' ccdContactDistance='2'");
+    ASSERT_NE(algorithm, nullptr);
+    predict(algorithm);
+    EXPECT_EQ(algorithm->d_output.getValue().size(), 0u);
+    EXPECT_EQ(algorithm->d_numCcdContacts.getValue(), 0);
+}
+
+TEST_F(CcdContactsTest, SlowElementsAreLeftToTheDetection) {
+    // an edge just beyond 'distance' that moves by 0.5, less than distance - ccdContactDistance = 1: it cannot come
+    // within ccdContactDistance and is not swept
+    auto* algorithm = loadRod("2 2 3.2  6 2 3.2", "2 2 2.7  6 2 2.7", "0 1", "distance='3' ccdContactDistance='2'");
+    ASSERT_NE(algorithm, nullptr);
+    predict(algorithm);
+    EXPECT_EQ(algorithm->d_output.getValue().size(), 0u);
+    EXPECT_EQ(algorithm->d_numCcdContacts.getValue(), 0);
+}
+
+TEST_F(CcdContactsTest, ElementsWithADetectedPairAreLeftToIt) {
+    // the first edge starts within reach: it keeps its pair (at an end, projective) and nothing is added for it,
+    // although its other end would arrive too; the second one, farther, is swept
+    auto* algorithm = loadRod("1 5 2  3 5 8  6 5 20  9 5 20", "1 5 -14  3 5 -8  6 5 -20  9 5 -20", "0 1  2 3",
+                              "distance='3' ccdContactDistance='2'");
+    ASSERT_NE(algorithm, nullptr);
+    predict(algorithm);
+    const auto x = sortedX(algorithm);
+    ASSERT_EQ(x.size(), 3u);
+    EXPECT_NEAR(x[0], 1.0, 1e-6);  // detected pair of the first edge
+    EXPECT_NEAR(x[1], 6.0, 1e-6);  // added: the ends of the second edge
+    EXPECT_NEAR(x[2], 9.0, 1e-6);
+    EXPECT_EQ(algorithm->d_numCcdContacts.getValue(), 2);
+}
+
+TEST_F(CcdContactsTest, TheDistanceFilterDoesNotRejectTheAddedPairs) {
+    auto* algorithm = loadRod("1 5 20  5 5 20", "1 5 -20  5 5 -20", "0 1", "ccdContactDistance='2'", kFloor,
+                              "EdgeGeometry", "<DistanceFilter algo='@algorithm' distance='3'/>");
+    ASSERT_NE(algorithm, nullptr);
+    predict(algorithm);
+    EXPECT_EQ(algorithm->d_numCcdContacts.getValue(), 2);
+}
+
+TEST_F(CcdContactsTest, PointsOfAGeometry) {
+    auto* algorithm = loadRod("2 2 20  6 2 20", "2 2 -20  6 2 5", "0 1", "distance='1' ccdContactDistance='2'", kFloor,
+                              "PointGeometry");
+    ASSERT_NE(algorithm, nullptr);
+    predict(algorithm);
+    const auto x = sortedX(algorithm);
+    ASSERT_EQ(x.size(), 1u);  // the second point stays above
+    EXPECT_NEAR(x[0], 2.0, 1e-9);
+}
+
+TEST_F(CcdContactsTest, HermiteCurves) {
+    const std::string frames = "1 5 3 0 0 0 1  5 5 3 0 0 0 1  9 5 3 0 0 0 1";
+    const std::string below = "1 5 -3 0 0 0 1  5 5 -3 0 0 0 1  9 5 -3 0 0 0 1";
+    std::stringstream s;
+    s << "<Node name='root'><Node name='rod'>"
+      << "<EdgeSetTopologyContainer name='topology' position='1 5 3  5 5 3  9 5 3' edges='0 1  1 2'/>"
+      << "<MechanicalObject name='state' template='Rigid3d' position='" << frames << "' rest_position='" << below
+      << "'/>"
+      << "<HermiteEdgeGeometry name='geometry' mstate='@state' topology='@topology'/></Node>" << kFloor
+      << "<ClosestProximityAlgorithm name='algorithm' from='@rod/geometry' dest='@surface/geometry' distance='1' "
+         "ccdContactDistance='0.5'/></Node>";
+    root = SceneLoaderXML::loadFromMemory("testscene", s.str().c_str());
+    ASSERT_NE(root, nullptr);
+    root->init(sofa::core::execparams::defaultInstance());
+    auto* algorithm = dynamic_cast<ClosestProximityAlgorithm*>(root->getObject("algorithm"));
+    ASSERT_NE(algorithm, nullptr);
+    predict(algorithm);
+    const auto x = sortedX(algorithm);
+    ASSERT_EQ(x.size(), 3u);
+    EXPECT_NEAR(x[0], 1.0, 1e-6);
+    EXPECT_NEAR(x[1], 5.0, 1e-6);
+    EXPECT_NEAR(x[2], 9.0, 1e-6);
+}
+
+class CcdContactsLoopTest : public CcdContactsTest {
+public:
+    void doSetUp() override {
+        this->loadPlugins({"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic",
+                           "Sofa.Component.AnimationLoop", "Sofa.Component.Constraint.Lagrangian.Solver",
+                           "Sofa.Component.ODESolver.Backward", "Sofa.Component.LinearSolver.Iterative",
+                           "Sofa.Component.Mass", "CollisionAlgorithm"});
+    }
+
+    // a point 5 above the floor falling at 1000 per second, one step of 0.01 s: free position 5 below
+    ClosestProximityAlgorithm* loadFallingPoint(const std::string& loop, const std::string& options) {
+        std::stringstream s;
+        s << "<Node name='root' dt='0.01' gravity='0 0 0'>" << loop << "<CollisionLoop/>"
+          << "<Node name='rod'><EulerImplicitSolver/><CGLinearSolver iterations='25' tolerance='1e-12' "
+             "threshold='1e-12'/>"
+          << "<MechanicalObject name='state' template='Vec3d' position='5 5 5' velocity='0 0 -1000'/>"
+          << "<UniformMass totalMass='1'/>"
+          << "<PointGeometry name='geometry' mstate='@state'/></Node>" << kFloor
+          << "<ClosestProximityAlgorithm name='algorithm' from='@rod/geometry' dest='@surface/geometry' distance='1' "
+          << options << "/></Node>";
+        root = SceneLoaderXML::loadFromMemory("testscene", s.str().c_str());
+        if (!root) return nullptr;
+        sofa::simulation::node::initRoot(root.get());
+        return dynamic_cast<ClosestProximityAlgorithm*>(root->getObject("algorithm"));
+    }
+};
+
+TEST_F(CcdContactsLoopTest, ThePairIsAddedInTheStepOfTheMotion) {
+    const std::string loop = "<FreeMotionAnimationLoop/><BlockGaussSeidelConstraintSolver/>";
+    for (bool contacts : {true, false}) {
+        auto* algorithm = loadFallingPoint(loop, contacts ? "ccdContacts='true' ccdContactDistance='0.5'" : "");
+        ASSERT_NE(algorithm, nullptr);
+        sofa::simulation::node::animate(root.get(), 0.01);
+        EXPECT_EQ(algorithm->d_output.getValue().size(), contacts ? 1u : 0u);
+        EXPECT_EQ(algorithm->d_numCcdContacts.getValue(), contacts ? 1 : 0);
+        sofa::simulation::node::unload(root);
+        root.reset();
+    }
+}
+
+TEST_F(CcdContactsLoopTest, IgnoredWithAMessageWithoutAFreeMotionLoop) {
+    EXPECT_MSG_EMIT(Error);
+    auto* algorithm = loadFallingPoint("<DefaultAnimationLoop/>", "ccdContacts='true' ccdContactDistance='0.5'");
+    ASSERT_NE(algorithm, nullptr);
+    sofa::simulation::node::animate(root.get(), 0.01);
+    EXPECT_EQ(algorithm->d_numCcdContacts.getValue(), 0);
 }

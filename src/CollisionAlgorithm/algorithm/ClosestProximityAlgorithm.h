@@ -5,10 +5,12 @@
 #include <CollisionAlgorithm/BaseOperation.h>
 #include <CollisionAlgorithm/DataDetectionOutput.h>
 #include <CollisionAlgorithm/config.h>
+#include <CollisionAlgorithm/operations/CreateCenterProximity.h>
+#include <CollisionAlgorithm/operations/Project.h>
 #include <CollisionAlgorithm/toolbox/ProximityKey.h>
 
-#include <array>
 #include <map>
+#include <set>
 #include <vector>
 
 namespace sofa::collisionalgorithm {
@@ -27,6 +29,19 @@ namespace sofa::collisionalgorithm {
  *    `projectiveIterations` golden-section steps in the best bracket (a few closest-proximity queries per edge that is
  *    within reach, a single one for the others).
  * Use a PointGeometry on the same positions as `from` to also test the nodes of an EdgeGeometry.
+ *
+ * Fast motions.  The detection above looks at the positions at the start of the step: an element that is farther than
+ * `distance` and moves more than that in one step can cross a thin surface without ever giving a pair.  Two options
+ * based on a continuous collision detection (toolbox/TimeOfImpact.h) deal with it, both off by default and both for a
+ * surface that does not move during the step:
+ *  - `ccd` only reports, after the fact, the elements whose path over the last step touched the surface;
+ *  - `ccdContacts` prevents it: once the free motion is known (CollisionBeginEvent of a FreeMotionAnimationLoop), the
+ *    elements to which the detection gave no pair are swept from `position` to `freePosition`, and a pair is added for
+ *    each one, and each of its ends, that comes within `ccdContactDistance` of the surface.  The constraint built on
+ *    that pair then acts in the same step.  The elements that have a pair are left to it, and so are those that move
+ *    less than `distance - ccdContactDistance`: with an unlimited `distance` nothing is added.
+ * The added pairs are ordinary pairs: the constraint keeps the sample on one side of the plane given by its normal.
+ * Near the border of an open surface this can block a motion that would pass beside it.
  */
 class SOFA_COLLISIONALGORITHM_API ClosestProximityAlgorithm : public BaseAlgorithm {
 public:
@@ -44,32 +59,57 @@ public:
     Data<int> d_projectiveIterations;
     Data<SReal> d_distance;
     Data<bool> d_drawCollision;
-    /// Keep one pair of several that have the same point on both sides (two edges of the rod keep the same node, facing the same
-    /// point of the surface).  The pair with the smallest distance is kept.  Off by default.
+    /// Keep one pair of several that have the same point on both sides (two edges of the rod keep the same node, facing
+    /// the same point of the surface).  The pair with the smallest distance is kept.  Off by default.
     Data<bool> d_mergeDuplicates;
     Data<SReal> d_mergeToleranceFrom;  ///< two pairs are duplicates if their points on 'from' are closer than this ...
     Data<SReal> d_mergeToleranceDest;  ///< ... and their points on 'dest' are closer than this
     Data<int> d_numMerged;             ///< pairs removed from the last detection (with mergeDuplicates)
     /// Match the pairs of every step with those of the previous step (see PairMatcher) and publish the counts.
     Data<bool> d_matchPairs;
-    Data<int> d_numPairs;         ///< pairs of the last detection
-    Data<int> d_numMatchedExact;  ///< pairs on the same rod element AND the same surface element as in the previous step
-    Data<int> d_numMatchedCoarse; ///< pairs on the same rod element only (the contact moved to another surface element)
+    Data<int> d_numPairs;  ///< pairs of the last detection
+    /// pairs on the same rod element AND the same surface element as in the previous step
+    Data<int> d_numMatchedExact;
+    /// pairs on the same rod element only (the contact moved to another surface element)
+    Data<int> d_numMatchedCoarse;
 
     /// Swept test (continuous collision detection): are the edges (or points) of `from` that moved since the previous
     /// detection crossing or touching `dest` along their path?  The path of the last step is swept in reverse, from
     /// the current positions back to the previous ones, so that the surface is the one of the current step (static).
     /// It only reports: the pairs are not changed.
     Data<bool> d_ccd;
-    Data<SReal> d_ccdMinDistance;      ///< separation under which the path is said to touch the surface
-    Data<SReal> d_ccdTolerance;        ///< relative tolerance of the conservative advancement (see toolbox/TimeOfImpact.h)
-    Data<int> d_numSweptImpacts;       ///< elements whose path touched `dest` during the last step
-    Data<SReal> d_sweptImpactTime;     ///< latest contact time in the last step ([0, 1], 0 = previous positions); -1 if none
-    Data<int> d_numSweptCandidates;    ///< surface elements given by the broad phase to the swept tests of the last detection
+    Data<SReal> d_ccdMinDistance;  ///< separation under which the past path is said to touch the surface (with ccd)
+    Data<SReal> d_ccdTolerance;    ///< relative tolerance of the conservative advancement (see toolbox/TimeOfImpact.h)
+    Data<int> d_numSweptImpacts;   ///< elements whose path touched `dest` during the last step
+    /// latest contact time in the last step ([0, 1], 0 = previous positions); -1 if none
+    Data<SReal> d_sweptImpactTime;
+    Data<int> d_numSweptCandidates;  ///< surface elements tested by the swept tests of the last detection
+    /// Add pairs for the elements whose predicted motion (position to freePosition) comes close to `dest`.
+    Data<bool> d_ccdContacts;
+    Data<SReal> d_ccdContactDistance;  ///< separation at which the predicted motion gives a pair (with ccdContacts)
+    Data<int> d_numCcdContacts;        ///< pairs added by ccdContacts in the last step
 
     ClosestProximityAlgorithm();
 
+    void init() override;
+
     void doDetection() override;
+
+    /// Adds the pairs of `ccdContacts` when the free motion has been computed.
+    void handleEvent(core::objectmodel::Event* event) override;
+
+    /*!
+     * \brief Adds to the output a pair for every element of `from`, and every end of element, whose straight motion
+     * from the current positions to the positions `predicted` comes within `ccdContactDistance` of `dest`.  Only the
+     * elements to which the last detection gave no pair, and that move more than `distance - ccdContactDistance`.  The
+     * pair is made of the point of the element that arrives first (a proximity of `from`) and of its closest point on
+     * the surface element it meets.  A pair that duplicates an existing one (merge tolerances) is not added.  The
+     * filters apply, except DistanceFilter: the two proximities of such a pair can be far apart at the current
+     * positions.
+     *
+     * Called with the free positions by handleEvent; public so that it can be used with other predicted positions.
+     */
+    void addCcdContacts(core::VecCoordId predicted = core::vec_id::write_access::freePosition);
 
     /// Matching of the pairs with the previous step's (filled when `matchPairs` is true).
     const PairMatcher& pairMatcher() const {
@@ -84,10 +124,28 @@ public:
 protected:
     void detect();
     void mergeDuplicatePairs();
+    void updateMatching();
     void detectSweptImpacts();
-    std::map<const BaseElement*, std::vector<type::Vec3>> m_previousPositions;  ///< vertices of `from` (samples of a Hermite curve) at the previous detection
-    static constexpr int kHermiteSamples = 8;                                   ///< segments used to sweep a Hermite curve
+
+    /*!
+     * Sweeps `points` (an element of `from`, or one of its ends) moving by `motion` and adds the pair of its first
+     * impact, if any.  The points are spread along the element from the parameter `uFirst` to `uLast`.
+     * Returns true if there is an impact, whether or not the pair was kept.
+     */
+    bool addImpactPair(const BaseElement::SPtr& element, const std::vector<type::Vec3>& points,
+                       const std::vector<type::Vec3>& motion, double uFirst, double uLast,
+                       const Operations::CreateCenterProximity::FUNC& centerProximity,
+                       const Operations::Project::FUNC& projectOnDest, AlgorithmOutput& output);
+
+    /// True if two pairs have the same points on both geometries (merge tolerances).
+    bool isSamePair(const type::Vec3& fromA, const type::Vec3& destA, const type::Vec3& fromB,
+                    const type::Vec3& destB) const;
+
+    /// vertices of `from` (samples of a Hermite curve) at the previous detection (with ccd)
+    std::map<const BaseElement*, std::vector<type::Vec3>> m_previousPositions;
     PairMatcher m_matcher;
+    std::set<const BaseElement*> m_detected;  ///< elements of `from` to which the last detection gave a pair
+    bool m_hasFreeMotion = false;             ///< freePosition is computed before CollisionBeginEvent
 };
 
 }  // namespace sofa::collisionalgorithm
