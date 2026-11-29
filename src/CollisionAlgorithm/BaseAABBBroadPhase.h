@@ -19,8 +19,6 @@ public:
     Data<int> d_method;
     Data<int> d_thread;
 
-    core::objectmodel::DataCallback c_nbox;
-
     BaseAABBBroadPhase()
         : d_nbox(initData(&d_nbox, type::Vec3i(8, 8, 8), "nbox", "number of bbox")),
           d_static(initData(&d_static, false, "isStatic", "Optimization: object is not moving in the scene")),
@@ -30,8 +28,6 @@ public:
           m_Bmax(0, 0, 0),
           m_cellSize(0, 0, 0),
           m_nbox(0, 0, 0) {
-        // c_nbox.addInputs({&d_nbox});
-        // c_nbox.addCallback(std::bind(&BaseAABBBroadPhase::updateBroadPhase,this));
     }
 
     virtual void newContainer() = 0;
@@ -123,6 +119,7 @@ public:
         updateData();
 
         if (m_Bmin == m_Bmax) {
+            sofa::helper::AdvancedTimer::stepEnd("AABBBroadPhase::doUpdate - " + this->getName());
             return;
         }
 
@@ -176,7 +173,7 @@ public:
 
             for (int i = 0; i < 3; i++) {
                 cmaxbox[i] = ceil((maxbox[i] - m_Bmin[i]) / m_cellSize[i]);
-                cminbox[i] = floor((minbox[i] - m_Bmin[i]) / m_cellSize[i]);  // second m_Bmax was Bmin => bug ?
+                cminbox[i] = floor((minbox[i] - m_Bmin[i]) / m_cellSize[i]);  // same origin as getBoxCoord()
                 if (cmaxbox[i] <= cminbox[i]) cmaxbox[i] = cminbox[i] + 1;
             }
 
@@ -213,11 +210,8 @@ public:
             BaseElement::SPtr elmt = it->element();
 
             std::set<type::Vec3i> boxKey;
-            //            bool sameBox = 1;
-            for (auto it = elmt->pointElements().cbegin(); it != elmt->pointElements().cend(); it++) {
-                type::Vec3i boxCoord = getBoxCoord((*it)->getP0()->getPosition());
-                boxKey.insert(boxCoord);
-            }
+            for (auto point = elmt->pointElements().cbegin(); point != elmt->pointElements().cend(); point++)
+                boxKey.insert(getBoxCoord((*point)->getP0()->getPosition()));
 
             // Elements that do not expose their vertices through pointElements()
             // (e.g. PointElement) are indexed using their own bounding box.
@@ -230,21 +224,9 @@ public:
                 continue;
             }
 
-            // If all the points of the element are located in the same cell
-            if (boxKey.size() == 1) {
-                type::Vec3i key = *boxKey.begin();
-                addElement(key[0], key[1], key[2], elmt);
-            }
-
-            // Otherwise, test triangle-cell overlap between the element and the cells contained in its bounding box
-            else {
-                std::set<type::Vec3i>::iterator it;
-                for (it = boxKey.begin(); it != boxKey.end(); it++) {
-                    type::Vec3i key = *it;
-                    addElement(key[0], key[1], key[2], elmt);
-                }
-                multipleCells(elmt, boxKey);
-            }
+            // the cells of the vertices, then, if there are several, the other cells that the element crosses
+            for (const type::Vec3i& key : boxKey) addElement(key[0], key[1], key[2], elmt);
+            if (boxKey.size() > 1) multipleCells(elmt, boxKey);
         }
     }
 
@@ -271,8 +253,8 @@ public:
         }
 
         std::vector<type::Vec3d> vertices;
-        for (auto it = elmt->pointElements().cbegin(); it != elmt->pointElements().cend(); it++)
-            vertices.push_back((*it)->getP0()->getPosition());
+        for (auto point = elmt->pointElements().cbegin(); point != elmt->pointElements().cend(); point++)
+            vertices.push_back((*point)->getP0()->getPosition());
 
         for (int i = cminbox[0]; i < cmaxbox[0]; i++) {
             for (int j = cminbox[1]; j < cmaxbox[1]; j++) {
@@ -411,19 +393,14 @@ public:
             auto it = l_geometry->begin(start);
 
             while (start < end) {
-                sofa::helper::AdvancedTimer::stepBegin("========================= BBox =========================");
                 BaseElement::SPtr elmt = it->element();
                 const type::BoundingBox bbox = elmt->getBoundingBox();
-                sofa::helper::AdvancedTimer::stepEnd("========================= BBox =========================");
 
                 if (!bbox.isValid()) {
                     it++;
                     start++;
                     continue;
                 }
-
-                sofa::helper::AdvancedTimer::stepBegin(
-                    "========================= insert elem =========================");
 
                 const type::Vec3& minbox = bbox.minBBox();
                 const type::Vec3& maxbox = bbox.maxBBox();
@@ -433,7 +410,7 @@ public:
 
                 for (int i = 0; i < 3; i++) {
                     cmaxbox[i] = ceil((maxbox[i] - m_Bmin[i]) / m_cellSize[i]);
-                    cminbox[i] = floor((minbox[i] - m_Bmin[i]) / m_cellSize[i]);  // second m_Bmax was Bmin => bug ?
+                    cminbox[i] = floor((minbox[i] - m_Bmin[i]) / m_cellSize[i]);  // same origin as getBoxCoord()
                     if (cmaxbox[i] <= cminbox[i]) cmaxbox[i] = cminbox[i] + 1;
                 }
 
@@ -452,7 +429,6 @@ public:
 
                 it++;
                 start++;
-                sofa::helper::AdvancedTimer::stepEnd("========================= insert elem =========================");
             }
         };
 

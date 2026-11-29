@@ -280,8 +280,8 @@ void InsertionAlgorithm::insertionPhase() {
     std::vector<ShaftSegment> shaftSegments;
     shaftSegments.reserve(l_shaftGeom->getSize());
 
-    for (auto itShaft = l_shaftGeom->begin(); itShaft != l_shaftGeom->end(); itShaft++) {
-        BaseProximity::SPtr shaftProx = createShaftProximity(itShaft->element());
+    for (auto itSegment = l_shaftGeom->begin(); itSegment != l_shaftGeom->end(); itSegment++) {
+        BaseProximity::SPtr shaftProx = createShaftProximity(itSegment->element());
         if (!shaftProx) continue;
 
         // Use type enum instead of dynamic_cast for ~10-20% speedup

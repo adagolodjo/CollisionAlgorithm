@@ -5,27 +5,27 @@
 #include <CollisionAlgorithm/BaseProximity.h>
 #include <CollisionAlgorithm/config.h>
 #include <CollisionAlgorithm/operations/Project.h>
-#include <limits.h>
 
 #include <algorithm>
+#include <limits>
 #include <unordered_set>
 
 namespace sofa::collisionalgorithm::Operations::FindClosestProximity {
 
 typedef BaseProximity::SPtr Result;
-typedef std::function<bool(const BaseProximity::SPtr &, const BaseProximity::SPtr &)> FilterFUNC;
+typedef std::function<bool(const BaseProximity::SPtr&, const BaseProximity::SPtr&)> FilterFUNC;
 
 // Specific operation to find the closest point on a geometry (the code is in the c++ class)
 class SOFA_COLLISIONALGORITHM_API Operation
     : public Operations::GenericOperation<Operation,  // operation type
                                           Result,     // default return
-                                          const BaseProximity::SPtr &, BaseGeometry *, Operations::Project::FUNC,
+                                          const BaseProximity::SPtr&, BaseGeometry*, Operations::Project::FUNC,
                                           FilterFUNC,
                                           double  // parameters (the last one: farthest distance a result may have)
                                           > {
 public:
-    static ElementIterator::SPtr broadPhaseIterator(BaseProximity::SPtr prox, BaseGeometry::BroadPhase *broadphase) {
-        // old params : type::Vec3i cbox, std::set<BaseProximity::Index> & selectElements, int d
+    /// Elements of the first non-empty shell of cells around the query (for a broad phase that is not a regular grid).
+    static ElementIterator::SPtr broadPhaseIterator(BaseProximity::SPtr prox, BaseGeometry::BroadPhase* broadphase) {
         type::Vec3i nbox = broadphase->getNbox();
         if (nbox[0] <= 0 || nbox[1] <= 0 || nbox[2] <= 0) return ElementIterator::empty();
 
@@ -40,16 +40,9 @@ public:
         cbox[1] = std::max(0, std::min(nbox[1] - 1, cbox[1]));
         cbox[2] = std::max(0, std::min(nbox[2] - 1, cbox[2]));
 
-        //        int max = 0;
-        //        for (int i = 0 ; i < 3 ; i++) {
-        //            max = std::max (max, cbox[i]) ;
-        //            max = std::max (max, nbox[i]-cbox[i]) ;
-        //        }
-
         std::set<BaseElement::SPtr> selectedElements;
 
-        // Unified loop that iterates over expanding shells around the center box
-        // This replaces 6 separate loop blocks with a single, clearer implementation
+        // expanding shells around the center box
         int maxDistance =
             std::max({nbox[0] - 1 - cbox[0], cbox[0], nbox[1] - 1 - cbox[1], cbox[1], nbox[2] - 1 - cbox[2], cbox[2]}) +
             1;
@@ -70,7 +63,7 @@ public:
                         // Check bounds
                         if (bi < 0 || bi >= nbox[0] || bj < 0 || bj >= nbox[1] || bk < 0 || bk >= nbox[2]) continue;
 
-                        const std::set<BaseElement::SPtr> &elmts = broadphase->getElementSet(bi, bj, bk);
+                        const std::set<BaseElement::SPtr>& elmts = broadphase->getElementSet(bi, bj, bk);
                         selectedElements.insert(elmts.cbegin(), elmts.cend());
                     }
                 }
@@ -80,15 +73,15 @@ public:
         return ElementIterator::SPtr(new TDefaultElementIterator_copy(selectedElements));
     }
 
-    BaseProximity::SPtr defaultFunc(const BaseProximity::SPtr &prox, BaseGeometry *geometry,
+    BaseProximity::SPtr defaultFunc(const BaseProximity::SPtr& prox, BaseGeometry* geometry,
                                     Operations::Project::FUNC projectOp, BaseAlgorithm::FilterFUNC filter,
                                     double maxDistance) const override {
-        BaseGeometry::BroadPhase *broadphase = geometry->getBroadPhase();
+        BaseGeometry::BroadPhase* broadphase = geometry->getBroadPhase();
 
         // Regular grid: exact search, expanding the cells around the query until no farther cell can hold a closer
         // element
-        if (auto *grid = dynamic_cast<BaseAABBBroadPhase *>(broadphase)) {
-            const type::Vec3 &cell = grid->getCellSize();
+        if (auto* grid = dynamic_cast<BaseAABBBroadPhase*>(broadphase)) {
+            const type::Vec3& cell = grid->getCellSize();
             double minCell = std::numeric_limits<double>::max();
             for (int i = 0; i < 3; i++)
                 if (cell[i] > 0.0) minCell = std::min(minCell, cell[i]);
@@ -96,9 +89,10 @@ public:
                 return doFindClosestInGrid(prox, grid, minCell, projectOp, filter, maxDistance);
         }
 
-        const ElementIterator::SPtr &itdest = (broadphase) ? broadPhaseIterator(prox, broadphase) : geometry->begin();
+        const ElementIterator::SPtr& itdest = (broadphase) ? broadPhaseIterator(prox, broadphase) : geometry->begin();
 
-        return doFindClosesPoint(prox, itdest, projectOp, filter);  // maxDistance is only used to prune the grid search
+        return doFindClosestPoint(prox, itdest, projectOp,
+                                  filter);  // maxDistance is only used to prune the grid search
     }
 
 private:
@@ -111,7 +105,7 @@ private:
      * the nearest candidate therefore does not trigger a search of the whole grid. The previous implementation stopped
      * at the first non-empty shell and could return a farther element than one in the next cell.
      */
-    BaseProximity::SPtr doFindClosestInGrid(const BaseProximity::SPtr &prox, BaseAABBBroadPhase *grid, double minCell,
+    BaseProximity::SPtr doFindClosestInGrid(const BaseProximity::SPtr& prox, BaseAABBBroadPhase* grid, double minCell,
                                             Operations::Project::FUNC projectOp, BaseAlgorithm::FilterFUNC filter,
                                             double maxDistance) const {
         const type::Vec3i nbox = grid->getNbox();
@@ -122,8 +116,8 @@ private:
         for (int i = 0; i < 3; i++) cbox[i] = std::max(0, std::min(nbox[i] - 1, cbox[i]));
 
         // distance from the query to the grid box (0 if inside): the elements all lie in the box
-        const type::Vec3 &bmin = grid->getMin();
-        const type::Vec3 &cellSize = grid->getCellSize();
+        const type::Vec3& bmin = grid->getMin();
+        const type::Vec3& cellSize = grid->getCellSize();
         double outside2 = 0.0;
         for (int i = 0; i < 3; i++) {
             const double lo = bmin[i], hi = bmin[i] + nbox[i] * cellSize[i];
@@ -134,7 +128,7 @@ private:
         const int maxShell =
             std::max({nbox[0] - 1 - cbox[0], cbox[0], nbox[1] - 1 - cbox[1], cbox[1], nbox[2] - 1 - cbox[2], cbox[2]});
 
-        std::unordered_set<const BaseElement *> seen;
+        std::unordered_set<const BaseElement*> seen;
         BaseProximity::SPtr res = nullptr;
         double bestDistance = std::numeric_limits<double>::max();
         double nearestCandidate = std::numeric_limits<double>::max();
@@ -166,7 +160,7 @@ private:
                         }
                         if (cell2 >= bound() * bound()) continue;
 
-                        for (const BaseElement::SPtr &edest : grid->getElementSet(bi, bj, bk)) {
+                        for (const BaseElement::SPtr& edest : grid->getElementSet(bi, bj, bk)) {
                             if (edest == nullptr || !seen.insert(edest.get()).second) continue;
 
                             const Operations::Project::Result result = projectOp(P, edest);
@@ -189,12 +183,12 @@ private:
         return res;
     }
 
-    BaseProximity::SPtr doFindClosesPoint(const BaseProximity::SPtr &prox, ElementIterator::SPtr itdest,
-                                          Operations::Project::FUNC projectOp, BaseAlgorithm::FilterFUNC filter) const {
+    /// Closest accepted proximity among the elements of an iterator.
+    BaseProximity::SPtr doFindClosestPoint(const BaseProximity::SPtr& prox, ElementIterator::SPtr itdest,
+                                           Operations::Project::FUNC projectOp,
+                                           BaseAlgorithm::FilterFUNC filter) const {
         double min_dist = std::numeric_limits<double>::max();
-        BaseProximity::SPtr res = NULL;
-
-        //        type::Vec3 P = prox->getPosition();
+        BaseProximity::SPtr res = nullptr;
 
         for (; !itdest->end(); itdest++) {
             auto edest = itdest->element();
@@ -202,7 +196,7 @@ private:
 
             Operations::Project::Result result = projectOp(prox->getPosition(), edest);
 
-            if (result.prox == NULL) continue;
+            if (result.prox == nullptr) continue;
 
             if (result.distance < min_dist) {
                 auto normalizedProx = result.prox->copy();
