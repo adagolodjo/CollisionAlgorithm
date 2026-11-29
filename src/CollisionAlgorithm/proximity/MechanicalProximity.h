@@ -79,7 +79,8 @@ public:
 
     void buildJacobianConstraint(core::MultiMatrixDerivId cId, const sofa::type::vector<sofa::type::Vec3>& dir,
                                  double fact, Index constraintId) const override {
-        // Derivatives of a distance (toolbox/DistanceDerivatives.h): the rows go to the sink, not to the constraint matrix
+        // Derivatives of a distance (toolbox/DistanceDerivatives.h): the rows go to the sink, not to the constraint
+        // matrix
         if (JacobianSink* sink = JacobianSink::current()) {
             for (Index j = 0; j < static_cast<Index>(dir.size()); j++) {
                 const Deriv1 row = forceToDeriv(dir[j] * fact);

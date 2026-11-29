@@ -32,7 +32,8 @@ public:
     std::vector<BaseElement::SPtr> edges, triangles;
 
     void doSetUp() override {
-        loadPlugins({"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic", "CollisionAlgorithm"});
+        loadPlugins(
+            {"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic", "CollisionAlgorithm"});
         root = SceneLoaderXML::loadFromMemory("scene", kScene);
         ASSERT_NE(root, nullptr);
         root->init(sofa::core::execparams::defaultInstance());
@@ -44,7 +45,9 @@ public:
         collect("rod", edges);
         collect("surface", triangles);
     }
-    void doTearDown() override { if (root) sofa::simulation::node::unload(root); }
+    void doTearDown() override {
+        if (root) sofa::simulation::node::unload(root);
+    }
 
     Operations::TimeOfImpact::Result toi(const BaseElement::SPtr& e, std::vector<sofa::type::Vec3> de,
                                          const BaseElement::SPtr& t, std::vector<sofa::type::Vec3> dt, double minD = 0,
@@ -84,6 +87,7 @@ TEST_F(TimeOfImpactOperationTest, WrongNumberOfDisplacementsIsReported) {
 
 // Broad phase against exhaustive search on a bumpy grid surface.
 #include <CollisionAlgorithm/proximity/FixedProximity.h>
+
 #include <chrono>
 #include <random>
 #include <sstream>
@@ -92,8 +96,7 @@ namespace {
 std::string gridScene(int n, int method) {
     std::stringstream pos, tri;
     for (int j = 0; j <= n; j++)
-        for (int i = 0; i <= n; i++)
-            pos << i << " " << j << " " << 0.4 * std::sin(0.7 * i) * std::cos(0.5 * j) << "  ";
+        for (int i = 0; i <= n; i++) pos << i << " " << j << " " << 0.4 * std::sin(0.7 * i) * std::cos(0.5 * j) << "  ";
     for (int j = 0; j < n; j++)
         for (int i = 0; i < n; i++) {
             const int a = j * (n + 1) + i, b = a + 1, c = a + (n + 1), d = c + 1;
@@ -101,7 +104,8 @@ std::string gridScene(int n, int method) {
         }
     std::stringstream s;
     s << "<Node name='root'><Node name='surface'>"
-      << "<TriangleSetTopologyContainer name='topology' position='" << pos.str() << "' triangles='" << tri.str() << "'/>"
+      << "<TriangleSetTopologyContainer name='topology' position='" << pos.str() << "' triangles='" << tri.str()
+      << "'/>"
       << "<MechanicalObject name='state' template='Vec3d' position='" << pos.str() << "'/>"
       << "<TriangleGeometry name='geometry' mstate='@state' topology='@topology'/>"
       << "<AABBBroadPhase name='broadPhase' geometry='@geometry' isStatic='true' method='" << method
@@ -113,7 +117,8 @@ std::string gridScene(int n, int method) {
 class TimeOfImpactBroadPhaseTest : public BaseSimulationTest {
 public:
     void doSetUp() override {
-        loadPlugins({"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic", "CollisionAlgorithm"});
+        loadPlugins(
+            {"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic", "CollisionAlgorithm"});
     }
 };
 
@@ -140,8 +145,9 @@ TEST_F(TimeOfImpactBroadPhaseTest, SweptBoxesGiveTheSameFirstImpactAsExhaustiveS
             const sofa::type::Vec3 q = p + sofa::type::Vec3(u(-1, 1), u(-1, 1), u(-0.3, 0.3));
             const sofa::type::Vec3 dp(u(-0.5, 0.5), u(-0.5, 0.5), u(-2.5, 0.2));
             const sofa::type::Vec3 dq(u(-0.5, 0.5), u(-0.5, 0.5), u(-2.5, 0.2));
-            auto edge = EdgeElement::create(std::static_pointer_cast<BaseProximity>(std::make_shared<FixedProximity>(p)),
-                                            std::static_pointer_cast<BaseProximity>(std::make_shared<FixedProximity>(q)));
+            auto edge =
+                EdgeElement::create(std::static_pointer_cast<BaseProximity>(std::make_shared<FixedProximity>(p)),
+                                    std::static_pointer_cast<BaseProximity>(std::make_shared<FixedProximity>(q)));
             const std::vector<sofa::type::Vec3> d = {dp, dq};
             const double minD = (s % 2) ? 0.0 : 0.05;
 
@@ -153,19 +159,25 @@ TEST_F(TimeOfImpactBroadPhaseTest, SweptBoxesGiveTheSameFirstImpactAsExhaustiveS
             double tBest = 1.0;
             for (const auto& e : all) {
                 const auto r = Operations::TimeOfImpact::Operation::get(e)(edge, d, still, minD, 0.1, e);
-                if (r.hit && (!hit || r.t < tBest)) { hit = true; tBest = r.t; }
+                if (r.hit && (!hit || r.t < tBest)) {
+                    hit = true;
+                    tBest = r.t;
+                }
             }
             auto t2 = std::chrono::steady_clock::now();
             tBroad += t1 - t0;
             tAll += t2 - t1;
             candidates += fast.candidates;
             if (hit) hits++;
-            if (hit && !fast.hit) missed++;                                 // false negative of the broad phase
-            else if (hit && std::abs(fast.t - tBest) > 1e-12) different++;  // other time
+            if (hit && !fast.hit)
+                missed++;  // false negative of the broad phase
+            else if (hit && std::abs(fast.t - tBest) > 1e-12)
+                different++;  // other time
         }
-        std::printf("[ info ] method %d: %d configurations, %d impacts, %d missed, %d with another time; %.0f candidates "
-                    "of %zu elements on average; %.3f ms per query with the broad phase, %.3f ms exhaustive\n",
-                    method, N, hits, missed, different, candidates / N, all.size(), tBroad.count() / N, tAll.count() / N);
+        std::printf(
+            "[ info ] method %d: %d configurations, %d impacts, %d missed, %d with another time; %.0f candidates "
+            "of %zu elements on average; %.3f ms per query with the broad phase, %.3f ms exhaustive\n",
+            method, N, hits, missed, different, candidates / N, all.size(), tBroad.count() / N, tAll.count() / N);
         EXPECT_EQ(missed, 0);
         EXPECT_EQ(different, 0);
         EXPECT_GT(hits, 30);
@@ -182,9 +194,12 @@ public:
     ClosestProximityAlgorithm* algorithm = nullptr;
 
     void doSetUp() override {
-        loadPlugins({"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic", "CollisionAlgorithm"});
+        loadPlugins(
+            {"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic", "CollisionAlgorithm"});
     }
-    void doTearDown() override { if (root) sofa::simulation::node::unload(root); }
+    void doTearDown() override {
+        if (root) sofa::simulation::node::unload(root);
+    }
 
     void load(const std::string& rod, bool ccd, bool broadPhase) {
         std::stringstream s;
@@ -198,7 +213,8 @@ public:
           << "<TriangleGeometry name='geometry' mstate='@state' topology='@topology'/>"
           << (broadPhase ? "<AABBBroadPhase name='broadPhase' geometry='@geometry' isStatic='true' nbox='4 4 2'/>" : "")
           << "</Node><ClosestProximityAlgorithm name='algorithm' from='@rod/geometry' dest='@surface/geometry' "
-             "projective='false' ccd='" << (ccd ? "true" : "false") << "'/></Node>";
+             "projective='false' ccd='"
+          << (ccd ? "true" : "false") << "'/></Node>";
         root = SceneLoaderXML::loadFromMemory("scene", s.str().c_str());
         ASSERT_NE(root, nullptr);
         root->init(sofa::core::execparams::defaultInstance());
@@ -257,7 +273,8 @@ TEST_F(SweptDetectionTest, HermiteCurvesAreSweptAsPolylines) {
           << "<EdgeSetTopologyContainer name='topology' position='0 0 3  8 0 3  16 4 3' edges='0 1  1 2'/>"
           << "<MechanicalObject name='state' template='Rigid3d' position='" << frames(3) << "'/>"
           << "<HermiteEdgeGeometry name='geometry' mstate='@state' topology='@topology'/></Node>"
-          << "<Node name='surface'><TriangleSetTopologyContainer name='topology' position='-10 -10 0  30 -10 0  -10 20 0' "
+          << "<Node name='surface'><TriangleSetTopologyContainer name='topology' position='-10 -10 0  30 -10 0  -10 20 "
+             "0' "
              "triangles='0 1 2'/>"
           << "<MechanicalObject name='state' template='Vec3d' position='-10 -10 0  30 -10 0  -10 20 0'/>"
           << "<TriangleGeometry name='geometry' mstate='@state' topology='@topology'/>"
@@ -281,8 +298,9 @@ TEST_F(SweptDetectionTest, HermiteCurvesAreSweptAsPolylines) {
         EXPECT_EQ(algorithm->d_numSweptImpacts.getValue(), ccd ? 2 : 0);
         if (ccd) {
             EXPECT_GT(algorithm->d_sweptImpactTime.getValue(), 0.0);
-            std::printf("[ info ] Hermite: %d impacts, time %.3f, %d candidates\n", algorithm->d_numSweptImpacts.getValue(),
-                        algorithm->d_sweptImpactTime.getValue(), algorithm->d_numSweptCandidates.getValue());
+            std::printf("[ info ] Hermite: %d impacts, time %.3f, %d candidates\n",
+                        algorithm->d_numSweptImpacts.getValue(), algorithm->d_sweptImpactTime.getValue(),
+                        algorithm->d_numSweptCandidates.getValue());
         }
         sofa::simulation::node::unload(root);
         root.reset();

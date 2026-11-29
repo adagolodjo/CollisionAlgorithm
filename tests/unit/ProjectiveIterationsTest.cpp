@@ -23,11 +23,13 @@ std::string makeScene(const std::string& rod, int iterations) {
       << "<EdgeSetTopologyContainer name='topology' position='" << rod << "' edges='0 1'/>"
       << "<MechanicalObject name='state' template='Vec3d' position='" << rod << "'/>"
       << "<EdgeGeometry name='geometry' mstate='@state' topology='@topology'/></Node>"
-      << "<Node name='surface'><TriangleSetTopologyContainer name='topology' position='0 0 0  10 0 0  0 10 0' triangles='0 1 2'/>"
+      << "<Node name='surface'><TriangleSetTopologyContainer name='topology' position='0 0 0  10 0 0  0 10 0' "
+         "triangles='0 1 2'/>"
       << "<MechanicalObject name='state' template='Vec3d' position='0 0 0  10 0 0  0 10 0'/>"
       << "<TriangleGeometry name='geometry' mstate='@state' topology='@topology'/></Node>"
       << "<ClosestProximityAlgorithm name='algorithm' from='@rod/geometry' dest='@surface/geometry' projective='true' "
-         "projectiveIterations='" << iterations << "' distance='20'/></Node>";
+         "projectiveIterations='"
+      << iterations << "' distance='20'/></Node>";
     return s.str();
 }
 }  // namespace
@@ -35,7 +37,8 @@ std::string makeScene(const std::string& rod, int iterations) {
 class ProjectiveIterationsTest : public BaseSimulationTest {
 public:
     void doSetUp() override {
-        loadPlugins({"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic", "CollisionAlgorithm"});
+        loadPlugins(
+            {"Sofa.Component.StateContainer", "Sofa.Component.Topology.Container.Dynamic", "CollisionAlgorithm"});
     }
 };
 
@@ -47,7 +50,10 @@ TEST_F(ProjectiveIterationsTest, AccuracyOfTheEdgePoint) {
     double tBest = 0, dBest = 1e30;
     for (int i = 0; i <= 200000; i++) {
         const double t = i / 200000.0;
-        if (dist(t) < dBest) { dBest = dist(t); tBest = t; }
+        if (dist(t) < dBest) {
+            dBest = dist(t);
+            tBest = t;
+        }
     }
     std::printf("[ info ] exact optimum: t = %.6f, distance = %.9f\n", tBest, dBest);
     double previous = 1e30;
@@ -65,8 +71,8 @@ TEST_F(ProjectiveIterationsTest, AccuracyOfTheEdgePoint) {
         const ccd::Vec3 p = out[0].first->getPosition();
         const double t = (p[0] - e0[0]) / (e1[0] - e0[0]);
         const double gap = dist(t) - dBest;
-        std::printf("[ info ] projectiveIterations = %2d : t = %.6f (error %.2e), distance excess %.3e\n", iterations, t,
-                    std::abs(t - tBest), gap);
+        std::printf("[ info ] projectiveIterations = %2d : t = %.6f (error %.2e), distance excess %.3e\n", iterations,
+                    t, std::abs(t - tBest), gap);
         EXPECT_LE(gap, previous + 1e-12);  // refining never makes it worse
         previous = std::min(previous, gap);
         sofa::simulation::node::unload(root);

@@ -31,7 +31,7 @@ public:
 };
 
 template <class A, class B>
-class REAL_TYPE_CHECK<typename std::shared_ptr<A> &, typename std::shared_ptr<B> &> {
+class REAL_TYPE_CHECK<typename std::shared_ptr<A>&, typename std::shared_ptr<B>&> {
 public:
     static inline void doCheck() {
         using A_type = std::remove_pointer_t<A>;
@@ -42,7 +42,7 @@ public:
 };
 
 template <class A, class B>
-class REAL_TYPE_CHECK<const typename std::shared_ptr<A> &, const typename std::shared_ptr<B> &> {
+class REAL_TYPE_CHECK<const typename std::shared_ptr<A>&, const typename std::shared_ptr<B>&> {
 public:
     static inline void doCheck() {
         using A_type = std::remove_pointer_t<A>;
@@ -85,7 +85,7 @@ public:
         return get(obj->getTypeInfo());
     }
 
-    static inline RETURN_TYPE (*get(const std::type_info &id))(PARAMS...) {
+    static inline RETURN_TYPE (*get(const std::type_info& id))(PARAMS...) {
         typedef RETURN_TYPE (*function_type)(PARAMS...);
 
         KEY_MAP key = id.hash_code();
@@ -97,7 +97,7 @@ public:
             return &GenericOperation::t_defaultFunc;
         }
 
-        return *((function_type *)&it_type->second);
+        return *((function_type*)&it_type->second);
     }
 
     template <class ELMT, class... PARAMS_TYPED>
@@ -114,21 +114,21 @@ public:
             return 1;
         }
 
-        getSingleton()->m_map[key] = (void *)f;
+        getSingleton()->m_map[key] = (void*)f;
 
         return 0;
     }
 
     virtual RETURN_TYPE defaultFunc(PARAMS...) const = 0;
 
-    virtual void notFound(const std::type_info &) const {
+    virtual void notFound(const std::type_info&) const {
     }
 
 private:
-    std::map<KEY_MAP, void *> m_map;
+    std::map<KEY_MAP, void*> m_map;
 
-    static GenericOperation *getSingleton() {
-        static GenericOperation *m_singleton = NULL;
+    static GenericOperation* getSingleton() {
+        static GenericOperation* m_singleton = NULL;
         if (m_singleton == NULL) m_singleton = new CHILD();
         return m_singleton;
     }
@@ -155,7 +155,7 @@ public:
         return get(obj1->getTypeInfo(), obj2->getTypeInfo());
     }
 
-    static inline RETURN_TYPE (*get(const std::type_info &id1, const std::type_info &id2))(PARAMS...) {
+    static inline RETURN_TYPE (*get(const std::type_info& id1, const std::type_info& id2))(PARAMS...) {
         typedef RETURN_TYPE (*function_type)(PARAMS...);
 
         KEY_MAP key(id1.hash_code(), id2.hash_code());
@@ -167,7 +167,7 @@ public:
             return &GenericOperation2::t_defaultFunc;
         }
 
-        return *((function_type *)&it->second);
+        return *((function_type*)&it->second);
     }
 
     template <class ELMT1, class ELMT2, class... PARAMS_TYPED>
@@ -185,20 +185,20 @@ public:
             return 1;
         }
 
-        getSingleton()->m_map[key] = (void *)f;
+        getSingleton()->m_map[key] = (void*)f;
 
         return 0;
     }
 
     virtual RETURN_TYPE defaultFunc(PARAMS...) const = 0;
 
-    virtual void notFound(const std::type_info &id1, const std::type_info &id2) const = 0;
+    virtual void notFound(const std::type_info& id1, const std::type_info& id2) const = 0;
 
 private:
-    std::map<KEY_MAP, void *> m_map;
+    std::map<KEY_MAP, void*> m_map;
 
-    static GenericOperation2 *getSingleton() {
-        static GenericOperation2 *m_singleton = NULL;
+    static GenericOperation2* getSingleton() {
+        static GenericOperation2* m_singleton = NULL;
         if (m_singleton == NULL) m_singleton = new CHILD();
         return m_singleton;
     }

@@ -16,8 +16,12 @@ const Tri kStill = {Vec3(0, 0, 0), Vec3(0, 0, 0), Vec3(0, 0, 0)};
 
 struct Rng {
     std::mt19937 gen{12345};
-    double u(double a, double b) { return std::uniform_real_distribution<double>(a, b)(gen); }
-    Vec3 v(double a, double b) { return Vec3(u(a, b), u(a, b), u(a, b)); }
+    double u(double a, double b) {
+        return std::uniform_real_distribution<double>(a, b)(gen);
+    }
+    Vec3 v(double a, double b) {
+        return Vec3(u(a, b), u(a, b), u(a, b));
+    }
 };
 
 }  // namespace
@@ -33,8 +37,8 @@ TEST(TimeOfImpactTest, DistanceFunctions) {
     EXPECT_NEAR(ccd::segmentSegmentDistance(Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 2, 0), Vec3(1, 2, 0)), 2.0, 1e-12);
     // a segment that crosses the triangle is at distance 0, one that stops above it is not
     EXPECT_EQ(ccd::segmentTriangleDistance(Vec3(0, -0.5, -1), Vec3(0, -0.5, 1), kFloor[0], kFloor[1], kFloor[2]), 0.0);
-    EXPECT_NEAR(ccd::segmentTriangleDistance(Vec3(0, -0.5, 0.3), Vec3(0, -0.5, 1), kFloor[0], kFloor[1], kFloor[2]), 0.3,
-                1e-12);
+    EXPECT_NEAR(ccd::segmentTriangleDistance(Vec3(0, -0.5, 0.3), Vec3(0, -0.5, 1), kFloor[0], kFloor[1], kFloor[2]),
+                0.3, 1e-12);
 }
 
 TEST(TimeOfImpactTest, PointStraightDownOnAFloor) {
@@ -153,11 +157,13 @@ TEST(TimeOfImpactTest, PointTriangleNoFalseNegativeOnRandomConfigurations) {
                 tooEarly++;
         }
     }
-    std::printf("[ info ] %d configurations: %d impacts, %d not seen by the sampling, %d late or missed, %d out of the tolerance\n",
-                N, hits, missedBySampling, tooLate, tooEarly);
+    std::printf(
+        "[ info ] %d configurations: %d impacts, %d not seen by the sampling, %d late or missed, %d out of the "
+        "tolerance\n",
+        N, hits, missedBySampling, tooLate, tooEarly);
     EXPECT_EQ(tooLate, 0);
     EXPECT_EQ(tooEarly, 0);
-    EXPECT_GT(hits, 500);          // the test is not vacuous
+    EXPECT_GT(hits, 500);  // the test is not vacuous
     EXPECT_LT(hits, N - 500);
 }
 
@@ -192,8 +198,8 @@ TEST(TimeOfImpactTest, EdgeTriangleNoFalseNegativeOnRandomConfigurations) {
                 tooEarly++;
         }
     }
-    std::printf("[ info ] %d configurations: %d impacts, %d late or missed, %d out of the tolerance\n", N, hits, tooLate,
-                tooEarly);
+    std::printf("[ info ] %d configurations: %d impacts, %d late or missed, %d out of the tolerance\n", N, hits,
+                tooLate, tooEarly);
     EXPECT_EQ(tooLate, 0);
     EXPECT_EQ(tooEarly, 0);
     EXPECT_GT(hits, 500);
@@ -241,23 +247,29 @@ TEST(TimeOfImpactTest, EdgeEdgeAnalyticAndRandom) {
     for (int n = 0; n < 10000; n++) {
         Seg e1, d1, e2, d2;
         for (int k = 0; k < 2; k++) {
-            e1[k] = rng.v(-1, 1); d1[k] = rng.v(-1.5, 1.5);
-            e2[k] = rng.v(-1, 1); d2[k] = rng.v(-1.5, 1.5);
+            e1[k] = rng.v(-1, 1);
+            d1[k] = rng.v(-1.5, 1.5);
+            e2[k] = rng.v(-1, 1);
+            d2[k] = rng.v(-1.5, 1.5);
         }
         const double minD = (n % 2) ? 0.0 : 0.03, tol = 0.1;
         const auto r2 = ccd::edgeEdge(e1, d1, e2, d2, minD, tol);
         auto dist = [&](double t) {
-            return ccd::segmentSegmentDistance(e1[0] + d1[0] * t, e1[1] + d1[1] * t, e2[0] + d2[0] * t, e2[1] + d2[1] * t);
+            return ccd::segmentSegmentDistance(e1[0] + d1[0] * t, e1[1] + d1[1] * t, e2[0] + d2[0] * t,
+                                               e2[1] + d2[1] * t);
         };
         double ts = -1;
-        for (int i = 0; i <= 4000 && ts < 0; i++) if (dist(i / 4000.0) <= minD) ts = i / 4000.0;
+        for (int i = 0; i <= 4000 && ts < 0; i++)
+            if (dist(i / 4000.0) <= minD) ts = i / 4000.0;
         if (ts >= 0 && (!r2.hit || r2.t > ts + 1e-12)) tooLate++;
         if (r2.hit) {
             hits++;
-            if (r2.t > 0 && (r2.distanceAtT < minD - 1e-12 || r2.distanceAtT > minD + tol * (dist(0) - minD) + 1e-9)) tooEarly++;
+            if (r2.t > 0 && (r2.distanceAtT < minD - 1e-12 || r2.distanceAtT > minD + tol * (dist(0) - minD) + 1e-9))
+                tooEarly++;
         }
     }
-    std::printf("[ info ] edge-edge: %d impacts of 10000, %d late or missed, %d out of the tolerance\n", hits, tooLate, tooEarly);
+    std::printf("[ info ] edge-edge: %d impacts of 10000, %d late or missed, %d out of the tolerance\n", hits, tooLate,
+                tooEarly);
     EXPECT_EQ(tooLate, 0);
     EXPECT_EQ(tooEarly, 0);
     EXPECT_GT(hits, 500);

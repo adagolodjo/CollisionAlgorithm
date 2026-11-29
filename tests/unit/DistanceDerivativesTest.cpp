@@ -1,5 +1,5 @@
-#include <CollisionAlgorithm/algorithm/ClosestProximityAlgorithm.h>
 #include <CollisionAlgorithm/BaseGeometry.h>
+#include <CollisionAlgorithm/algorithm/ClosestProximityAlgorithm.h>
 #include <CollisionAlgorithm/toolbox/DistanceDerivatives.h>
 #include <gtest/gtest.h>
 #include <sofa/core/ExecParams.h>
@@ -106,12 +106,14 @@ public:
         } else {
             if (k == Kind::Frames) {
                 // frames tilted by different angles about different axes (unit quaternions)
-                rod = {{a[0], a[1], a[2], 0.1, 0.2, 0.05, 0.9726}, {b[0], b[1], b[2], -0.2, 0.1, 0.3, 0.9274},
+                rod = {{a[0], a[1], a[2], 0.1, 0.2, 0.05, 0.9726},
+                       {b[0], b[1], b[2], -0.2, 0.1, 0.3, 0.9274},
                        {c[0], c[1], c[2], 0.05, -0.15, 0.2, 0.9655}};
             } else {
                 // rotations of +0.8, -0.8, +0.8 rad about y
                 const double s = std::sin(0.4), co = std::cos(0.4);
-                rod = {{a[0], a[1], a[2], 0, s, 0, co}, {b[0], b[1], b[2], 0, -s, 0, co}, {c[0], c[1], c[2], 0, s, 0, co}};
+                rod = {
+                    {a[0], a[1], a[2], 0, s, 0, co}, {b[0], b[1], b[2], 0, -s, 0, co}, {c[0], c[1], c[2], 0, s, 0, co}};
             }
             for (auto& f : rod) {
                 const double n = std::sqrt(f[3] * f[3] + f[4] * f[4] + f[5] * f[5] + f[6] * f[6]);
@@ -141,7 +143,8 @@ public:
         ASSERT_NE(data, nullptr);
         ASSERT_TRUE(data->read(toString(points)));
         // the geometries refresh their element data (triangle planes, broad phase) at the start of a step
-        auto* geometry = dynamic_cast<sofa::collisionalgorithm::BaseGeometry*>(root->getChild(node)->getObject("geometry"));
+        auto* geometry =
+            dynamic_cast<sofa::collisionalgorithm::BaseGeometry*>(root->getChild(node)->getObject("geometry"));
         ASSERT_NE(geometry, nullptr);
         geometry->prepareDetection();
     }
@@ -158,7 +161,8 @@ public:
                 const double w[3] = {c == 3 ? delta : 0.0, c == 4 ? delta : 0.0, c == 5 ? delta : 0.0};
                 const double qv[3] = {f[3], f[4], f[5]}, qw = f[6];
                 // q' = q + 0.5 * (w, 0) * q, renormalised
-                const double dv[3] = {qw * w[0] + (w[1] * qv[2] - w[2] * qv[1]), qw * w[1] + (w[2] * qv[0] - w[0] * qv[2]),
+                const double dv[3] = {qw * w[0] + (w[1] * qv[2] - w[2] * qv[1]),
+                                      qw * w[1] + (w[2] * qv[0] - w[0] * qv[2]),
                                       qw * w[2] + (w[0] * qv[1] - w[1] * qv[0])};
                 const double dw = -(w[0] * qv[0] + w[1] * qv[1] + w[2] * qv[2]);
                 double nq[4] = {qv[0] + 0.5 * dv[0], qv[1] + 0.5 * dv[1], qv[2] + 0.5 * dv[2], qw + 0.5 * dw};
@@ -184,7 +188,8 @@ public:
 
     /// Degrees of freedom whose derivative is tested: the 6 of a frame, the 3 of a point
     unsigned dofs(const DofKey& key) const {
-        return (key.state == const_cast<DistanceDerivativesTest*>(this)->state("rod") && kind != Kind::Points) ? 6u : 3u;
+        return (key.state == const_cast<DistanceDerivativesTest*>(this)->state("rod") && kind != Kind::Points) ? 6u
+                                                                                                               : 3u;
     }
 
     void checkGradient(double tolerance) {

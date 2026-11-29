@@ -14,7 +14,7 @@
 #include <sofa/gl/gl.h>
 #include <sofa/helper/AdvancedTimer.h>
 
-namespace sofa ::collisionalgorithm {
+namespace sofa::collisionalgorithm {
 
 /// Position (resp. velocity) of a point as a Vec3 whatever the type of the mechanical state: the point itself for a
 /// Vec3 state, the centre of the frame for a rigid one.

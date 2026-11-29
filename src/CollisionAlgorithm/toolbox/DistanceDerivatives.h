@@ -2,9 +2,9 @@
 
 #include <CollisionAlgorithm/BaseProximity.h>
 #include <CollisionAlgorithm/config.h>
-#include <CollisionAlgorithm/toolbox/JacobianSink.h>
 #include <CollisionAlgorithm/proximity/EdgeProximity.h>
 #include <CollisionAlgorithm/proximity/TriangleProximity.h>
+#include <CollisionAlgorithm/toolbox/JacobianSink.h>
 
 #include <algorithm>
 #include <array>
@@ -39,9 +39,9 @@ typedef std::map<std::pair<DofKey, DofKey>, DofBlock66> SparseHessian;
 
 struct DistanceDerivatives {
     double distance = 0.0;
-    sofa::type::Vec3 normal;  ///< unit vector from the destination proximity to the origin proximity
-    SparseGradient gradient;  ///< d(distance)/dx
-    SparseHessian hessian;    ///< d2(distance)/dx2 (only if requested), see the header comment
+    sofa::type::Vec3 normal;             ///< unit vector from the destination proximity to the origin proximity
+    SparseGradient gradient;             ///< d(distance)/dx
+    SparseHessian hessian;               ///< d2(distance)/dx2 (only if requested), see the header comment
     bool projectionTermApplied = false;  ///< true when `hessian` includes the motion of the closest points
 };
 

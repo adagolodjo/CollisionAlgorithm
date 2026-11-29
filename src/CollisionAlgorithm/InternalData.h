@@ -12,13 +12,13 @@
 #include <sofa/gl/gl.h>
 #include <sofa/helper/AdvancedTimer.h>
 
-namespace sofa ::collisionalgorithm {
+namespace sofa::collisionalgorithm {
 
 class SOFA_COLLISIONALGORITHM_API InternalDataContainer {
 public:
     class InternalData {
     public:
-        InternalData() : m_dirty(true){};
+        InternalData() : m_dirty(true) {};
         virtual ~InternalData() = default;
 
         virtual void setDirty(bool _dirty) {

@@ -1,6 +1,6 @@
 #pragma once
 
-//#include <CollisionAlgorithm/BaseOperation.h>
+// #include <CollisionAlgorithm/BaseOperation.h>
 #include <CollisionAlgorithm/BaseElement.h>
 #include <CollisionAlgorithm/BaseProximity.h>
 #include <sofa/core/BehaviorModel.h>
@@ -13,7 +13,7 @@
 #include <sofa/simulation/Visitor.h>
 #include <sofa/simulation/events/AnimateBeginEvent.h>
 
-namespace sofa ::collisionalgorithm {
+namespace sofa::collisionalgorithm {
 
 class SOFA_COLLISIONALGORITHM_API CollisionComponent : public core::objectmodel::BaseObject {
 public:

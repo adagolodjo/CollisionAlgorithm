@@ -133,7 +133,8 @@ Mesh randomMesh(bool triangles, unsigned count, unsigned seed) {
     std::uniform_real_distribution<double> coord(0.3, 9.7);
     Mesh mesh;
     mesh.triangles = triangles;
-    for (unsigned i = 0; i < count * mesh.perElement(); i++) mesh.vertices.emplace_back(coord(gen), coord(gen), coord(gen));
+    for (unsigned i = 0; i < count * mesh.perElement(); i++)
+        mesh.vertices.emplace_back(coord(gen), coord(gen), coord(gen));
     return mesh;
 }
 
@@ -172,7 +173,8 @@ std::vector<Vec3> samples(const Mesh& mesh, unsigned e) {
         const Vec3& b = mesh.vertices[3 * e + 1];
         const Vec3& c = mesh.vertices[3 * e + 2];
         for (unsigned i = 0; i <= n; i++)
-            for (unsigned j = 0; i + j <= n; j++) out.push_back(a + (b - a) * (double(i) / n) + (c - a) * (double(j) / n));
+            for (unsigned j = 0; i + j <= n; j++)
+                out.push_back(a + (b - a) * (double(i) / n) + (c - a) * (double(j) / n));
     }
     return out;
 }
@@ -206,8 +208,8 @@ TEST_F(AABBBroadPhaseTest, ExtendedElementsAreIndexedInEveryCellTheyCross) {
                     }
                 }
                 EXPECT_EQ(e, mesh.elementCount());
-                EXPECT_EQ(missed, 0u) << (triangles ? "triangles" : "edges") << ", nbox=" << nbox << ", method=" << method
-                                      << ": " << missed << " of " << checked
+                EXPECT_EQ(missed, 0u) << (triangles ? "triangles" : "edges") << ", nbox=" << nbox
+                                      << ", method=" << method << ": " << missed << " of " << checked
                                       << " sample points lie in a cell that does not hold their element";
             }
         }
@@ -247,15 +249,17 @@ TEST_F(AABBBroadPhaseTest, GridSearchMatchesExhaustiveSearchOnExtendedElements) 
 
                     BaseProximity::SPtr query(new FixedProximity(p));
                     BaseProximity::SPtr found = find(query, geometry, project, acceptAll, 1e30);
-                    const double gridDistance = found ? (found->getPosition() - p).norm() : std::numeric_limits<double>::max();
+                    const double gridDistance =
+                        found ? (found->getPosition() - p).norm() : std::numeric_limits<double>::max();
                     if (std::abs(gridDistance - exhaustive) > 1e-9) {
                         wrong++;
                         worst = std::max(worst, gridDistance - exhaustive);
                     }
                 }
-                EXPECT_EQ(wrong, 0u) << (triangles ? "triangles" : "edges") << ", nbox=" << nbox << ", method=" << method
-                                     << ": " << wrong << " of 200 queries differ from the exhaustive search (worst excess "
-                                     << worst << ")";
+                EXPECT_EQ(wrong, 0u) << (triangles ? "triangles" : "edges") << ", nbox=" << nbox
+                                     << ", method=" << method << ": " << wrong
+                                     << " of 200 queries differ from the exhaustive search (worst excess " << worst
+                                     << ")";
             }
         }
     }

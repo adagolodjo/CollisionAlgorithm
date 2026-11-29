@@ -19,8 +19,8 @@ namespace sofa::collisionalgorithm {
  * (geometry, index of the point in its state) of the element it lies on.  The barycentric coordinates are NOT part of
  * the key: a contact that slides along an edge keeps its key.
  *
- * A key is `valid()` only if every vertex of the element is a MechanicalProximity on a Vec3d or Rigid3d state; any other
- * proximity (fixed, multi, tetrahedron...) gives an invalid key, which never matches anything.
+ * A key is `valid()` only if every vertex of the element is a MechanicalProximity on a Vec3d or Rigid3d state; any
+ * other proximity (fixed, multi, tetrahedron...) gives an invalid key, which never matches anything.
  */
 struct ProximityKey {
     static constexpr unsigned MaxVertices = 3;
@@ -109,7 +109,8 @@ private:
 
 /*!
  * \brief Matches the pairs of a DetectionOutput with those of the previous call: the base of every method that keeps
- * something per contact between two steps (warm start of the forces, AVBD multipliers and stiffnesses, lagged friction).
+ * something per contact between two steps (warm start of the forces, AVBD multipliers and stiffnesses, lagged
+ * friction).
  *
  * Two levels of matching:
  *  - exact: same key for both proximities (same rod element AND same element of the surface);

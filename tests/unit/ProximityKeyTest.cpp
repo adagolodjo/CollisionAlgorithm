@@ -121,7 +121,7 @@ TEST_F(ProximityKeyTest, MovingToTheOtherTriangleKeepsOnlyTheRodElement) {
 TEST_F(ProximityKeyTest, AnEdgeThatEntersTheReachIsNew) {
     load("2 2 1  3 2 1  4 2 1  5 2 50", 3);  // the third edge climbs far from the surface...
     algorithm->doDetection();
-    algorithm->d_distance.setValue(5.0);       // ...and is dropped by the distance limit
+    algorithm->d_distance.setValue(5.0);  // ...and is dropped by the distance limit
     algorithm->doDetection();
     const auto& matcher = algorithm->pairMatcher();
     EXPECT_LT(matcher.count(), 3u);
@@ -210,7 +210,8 @@ TEST_F(MergeDuplicatesTest, DistinctContactsAreKept) {
 }
 
 TEST_F(MergeDuplicatesTest, ToleranceDecidesWhatIsTheSamePoint) {
-    // the contacts of DistinctContactsAreKept are 1 mm apart: a tolerance of 2 mm on both sides makes them the same point
+    // the contacts of DistinctContactsAreKept are 1 mm apart: a tolerance of 2 mm on both sides makes them the same
+    // point
     auto* algorithm = load("1 1 1  2 1 1  3 1 1",
                            "projective='false' mergeDuplicates='true' mergeToleranceFrom='2' mergeToleranceDest='2'");
     ASSERT_NE(algorithm, nullptr);
